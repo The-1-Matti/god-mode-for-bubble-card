@@ -824,7 +824,7 @@ god_mode:
                   value: frost_max
               mode: dropdown
         - name: theme_bg_media
-          label: '🖼️ Choose card background (folder "www", upload possible there)'
+          label: '🖼️ Choose card background (any media folder, upload possible there)'
           selector:
             media:
               accept:
@@ -1262,7 +1262,7 @@ god_mode:
               selector:
                 color_rgb: {}
             - name: b1_media
-              label: '🖼️ Choose image (folder "www", has priority over the path)'
+              label: '🖼️ Choose image (any media folder, has priority over the path)'
               selector:
                 media:
                   accept:
@@ -1337,7 +1337,7 @@ god_mode:
               selector:
                 color_rgb: {}
             - name: b2_media
-              label: '🖼️ Choose image (folder "www", has priority over the path)'
+              label: '🖼️ Choose image (any media folder, has priority over the path)'
               selector:
                 media:
                   accept:
@@ -1412,7 +1412,7 @@ god_mode:
               selector:
                 color_rgb: {}
             - name: b3_media
-              label: '🖼️ Choose image (folder "www", has priority over the path)'
+              label: '🖼️ Choose image (any media folder, has priority over the path)'
               selector:
                 media:
                   accept:
@@ -1487,7 +1487,7 @@ god_mode:
               selector:
                 color_rgb: {}
             - name: b4_media
-              label: '🖼️ Choose image (folder "www", has priority over the path)'
+              label: '🖼️ Choose image (any media folder, has priority over the path)'
               selector:
                 media:
                   accept:
@@ -1562,7 +1562,7 @@ god_mode:
               selector:
                 color_rgb: {}
             - name: b5_media
-              label: '🖼️ Choose image (folder "www", has priority over the path)'
+              label: '🖼️ Choose image (any media folder, has priority over the path)'
               selector:
                 media:
                   accept:
@@ -1640,7 +1640,7 @@ god_mode:
                   selector:
                     color_rgb: {}
                 - name: b6_media
-                  label: '🖼️ Choose image (folder "www", has priority over the path)'
+                  label: '🖼️ Choose image (any media folder, has priority over the path)'
                   selector:
                     media:
                       accept:
@@ -1715,7 +1715,7 @@ god_mode:
                   selector:
                     color_rgb: {}
                 - name: b7_media
-                  label: '🖼️ Choose image (folder "www", has priority over the path)'
+                  label: '🖼️ Choose image (any media folder, has priority over the path)'
                   selector:
                     media:
                       accept:
@@ -1790,7 +1790,7 @@ god_mode:
                   selector:
                     color_rgb: {}
                 - name: b8_media
-                  label: '🖼️ Choose image (folder "www", has priority over the path)'
+                  label: '🖼️ Choose image (any media folder, has priority over the path)'
                   selector:
                     media:
                       accept:
@@ -1865,7 +1865,7 @@ god_mode:
                   selector:
                     color_rgb: {}
                 - name: b9_media
-                  label: '🖼️ Choose image (folder "www", has priority over the path)'
+                  label: '🖼️ Choose image (any media folder, has priority over the path)'
                   selector:
                     media:
                       accept:
@@ -1940,7 +1940,7 @@ god_mode:
                   selector:
                     color_rgb: {}
                 - name: b10_media
-                  label: '🖼️ Choose image (folder "www", has priority over the path)'
+                  label: '🖼️ Choose image (any media folder, has priority over the path)'
                   selector:
                     media:
                       accept:
@@ -2015,7 +2015,7 @@ god_mode:
                   selector:
                     color_rgb: {}
                 - name: b11_media
-                  label: '🖼️ Choose image (folder "www", has priority over the path)'
+                  label: '🖼️ Choose image (any media folder, has priority over the path)'
                   selector:
                     media:
                       accept:
@@ -2090,7 +2090,7 @@ god_mode:
                   selector:
                     color_rgb: {}
                 - name: b12_media
-                  label: '🖼️ Choose image (folder "www", has priority over the path)'
+                  label: '🖼️ Choose image (any media folder, has priority over the path)'
                   selector:
                     media:
                       accept:
