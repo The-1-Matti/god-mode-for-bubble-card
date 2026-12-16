@@ -14,7 +14,7 @@ god_mode:
     - sub-buttons
   description: |-
     One module to style your whole card, no CSS needed. Everything is set in the visual editor.
-    🏠 Home style: style one card, switch on "This card is the home style", and every other card takes over its design (saved in Home Assistant, all devices).
+    🏠 Home Style: style one card, make it the "Home Style Master", and every other card takes over its design (saved in Home Assistant, all devices).
     🎨 Theme Creator (magic): pick one color, get a complete matching card (gradient, icons, sub-buttons, slider), plus light & shadow presets (frosted glass, liquid glass, neumorph) and card background images from any media folder.
     🛠️ Manual settings: spacing, corner radius, blur, opacity, fonts, text size and color, high contrast text, shadows, gradients, tap glow, sub-button height.
     🔘 Sub-buttons 1 to 12: color when active, own image instead of icon, hide icon or label, 9 animations (glow, RGB strip, shimmer, security scan, radar ping, heartbeat, flicker, spin, alarm).
@@ -54,9 +54,9 @@ god_mode:
               const alt = G.style || null;
               const darf = !alt || !alt.__source || alt.__source === hsSrc || hsVorher === false;
               if (!darf) {
-                if (!G.warned) { G.warned = true; console.warn('God Mode: another card is already the home style (' + alt.__source + '). Switch it off there, or switch it off and on again on this card to take over.'); }
+                if (!G.warned) { G.warned = true; console.warn('God Mode: another card is already the Home Style Master (' + alt.__source + '). Switch it off there, or switch it off and on again on this card to take over.'); }
               } else {
-                // This card is the home style: save its design (no images, entities or sub-button settings)
+                // This card is the Home Style Master: save its design (no images, entities or sub-button settings)
                 const style = {};
                 HS_SECTIONS.forEach(s => {
                   const src = cfg[s] || {}; const o = {};
@@ -262,6 +262,12 @@ god_mode:
 
             // --- 6. TEXT SETTINGS ---
             let fontFam = ms.font_family !== 'default' && ms.font_family ? ms.font_family : 'inherit';
+            if (fontFam.includes("'ShareTechMono'")) fontFam = fontFam.replace("'ShareTechMono'", "'ShareTechMono', 'Share Tech Mono'");
+            if (fontFam !== 'inherit' && ms.font_load !== false && !document.getElementById('gm-google-fonts')) {
+              const fl = document.createElement('link'); fl.id = 'gm-google-fonts'; fl.rel = 'stylesheet';
+              fl.href = 'https://fonts.googleapis.com/css2?family=Satisfy&family=Audiowide&family=Orbitron:wght@400;700;900&family=Share+Tech+Mono&display=swap';
+              document.head.appendChild(fl);
+            }
             let fontTargetAll = ms.font_target === 'all';
             let isTextItalic = ms.text_italic === true;
             let isTextBold = ms.text_bold === true;
@@ -696,21 +702,21 @@ god_mode:
   editor:
     - type: expandable
       name: home_style
-      title: '🏠 Home style'
+      title: '🏠 Home Style'
       icon: mdi:home-heart
       expanded: false
       schema:
         - type: constant
           name: hs_info_text
           label: |
-            Set up one card until you like it, then switch on "This card is the home style" there. Its design (theme, manual settings and effects) is saved in Home Assistant for all users and devices. Every card with "Use home style" takes over everything it does not set itself. Settings of a card always win. Images, entities, sub-buttons and color scales are not part of the home style. Saving needs an admin user. Only one card can be the home style: if another card already is, switch it off there first (or switch it off and on again on the new card to take over).
+            Set up one card until you like it, then make it the "Home Style Master". Its design (theme, manual settings and effects) is saved in Home Assistant for all users and devices. Every card with "Use Home Style" takes over everything it does not set itself. Settings of a card always win. Images, entities, sub-buttons and color scales are not part of the Home Style. Saving needs an admin user. Only one card can be the Home Style Master: to move it, switch it off on the old card first (or switch it off and on again on the new card to take over).
         - name: hs_use
-          label: 'Use home style (empty settings of this card come from the home style)'
+          label: 'Use Home Style (empty settings of this card come from the Home Style Master)'
           default: true
           selector:
             boolean: {}
         - name: hs_master
-          label: '💾 This card is the home style (saves its design for all cards)'
+          label: '💾 Home Style Master (this card is the template for all cards)'
           default: false
           selector:
             boolean: {}
@@ -940,9 +946,12 @@ god_mode:
         - type: expandable
           title: '🔤 2. Text & labels'
           schema:
+            - type: constant
+              name: font_info_text
+              label: 'ℹ️ The fonts in this list are loaded automatically from Google Fonts (internet needed). Nothing to install.'
             - name: font_family
               label: 'Font'
-              default: '''Satisfy'', cursive'
+              default: default
               selector:
                 select:
                   mode: dropdown
@@ -957,6 +966,11 @@ god_mode:
                       value: '''Orbitron'', sans-serif'
                     - label: 'Share Tech Mono (digital)'
                       value: '''ShareTechMono'', monospace'
+            - name: font_load
+              label: 'Load fonts automatically (Google Fonts). Off = only fonts installed on your system'
+              default: true
+              selector:
+                boolean: {}
             - name: font_target
               label: 'Apply font to'
               default: 'all'
@@ -1617,7 +1631,7 @@ god_mode:
                         - label: '🛎️ Alarm (flashing red)'
                           value: alarm
         - type: expandable
-          label: 'More sub-buttons'
+          title: '➕ More sub-buttons (6 to 12)'
           schema:
             - type: expandable
               title: Button 6
