@@ -1,0 +1,2712 @@
+god_mode:
+  name: The God Mode for Bubble Card
+  version: 4.4.0
+  creator: The-1-Matti
+  supported:
+    - button
+    - climate
+    - cover
+    - horizontal-buttons-stack
+    - media-player
+    - pop-up
+    - select
+    - separator
+    - sub-buttons
+  description: |-
+    One module to style your whole card, no CSS needed. Everything is set in the visual editor.
+    🏠 Home style: style one card, switch on "This card is the home style", and every other card takes over its design (saved in Home Assistant, all devices).
+    🎨 Theme Creator (magic): pick one color, get a complete matching card (gradient, icons, sub-buttons, slider), plus light & shadow presets (frosted glass, liquid glass, neumorph) and card background images from any media folder.
+    🛠️ Manual settings: spacing, corner radius, blur, opacity, fonts, text size and color, high contrast text, shadows, gradients, tap glow, sub-button height.
+    🔘 Sub-buttons 1 to 12: color when active, own image instead of icon, hide icon or label, 9 animations (glow, RGB strip, shimmer, security scan, radar ping, heartbeat, flicker, spin, alarm).
+    🚦 Dynamic color scales: up to 3 sensors per card color a sub-button between two limits (e.g. water temperature from blue to red).
+    🎬 Card and icon effects: pulsing border, morphing background, RGB strip, glass shimmer, security scan, optionally only while the entity is on.
+    Credits: It all started with the "Frosted Glass" module by Pscharumbel, and the liquid glass basics come from "Liquid Glass" by ken-hacs-2025. Thank you both! The God Mode itself is a complete rewrite.
+  code: |-
+    ${(() => {
+          try {
+            const modId = 'god_mode'; 
+            let cfg = {};
+            if (this.config && this.config[modId]) { cfg = this.config[modId]; }
+
+            // --- 1. LOAD CONFIG SECTIONS ---
+            // --- HOME STYLE ---
+            // Order: HOME_STYLE below < home style saved in Home Assistant < settings of the card itself.
+            // You can paste your own defaults here (same structure as the card config under the module id), e.g.
+            // const HOME_STYLE = { theme_creator: { enable_theme: true, theme_brightness: 25 }, manual_settings: { border_radius: 15 } };
+            const HOME_STYLE = {};
+            const HS_KEY = 'god_mode_home_style';
+            const HS_SECTIONS = ['theme_creator', 'manual_settings', 'animations'];
+            const G = window.__godModeHomeStyle || (window.__godModeHomeStyle = { loaded: false, loading: false, style: null, saving: '' });
+            if (!G.loaded && !G.loading && hass && hass.connection) {
+              G.loading = true;
+              hass.connection.sendMessagePromise({ type: 'frontend/get_system_data', key: HS_KEY })
+                .then(r => { G.style = (r && r.value) || null; })
+                .catch(() => {})
+                .finally(() => { G.loaded = true; G.loading = false; });
+            }
+            const hsCfg = cfg.home_style || {};
+            const hsMaster = hsCfg.hs_master === true;
+            const hsUse = hsCfg.hs_use !== false && !hsMaster;
+            // Only one card can be the home style: the card that saved it (or the card where the switch was just turned on) may save.
+            const hsSrc = [this.config && this.config.name, this.config && this.config.entity].join('|');
+            const hsVorher = this.__gmHsMaster; this.__gmHsMaster = hsMaster;
+            if (hsMaster && G.loaded && hass && hass.user && hass.user.is_admin) {
+              const alt = G.style || null;
+              const darf = !alt || !alt.__source || alt.__source === hsSrc || hsVorher === false;
+              if (!darf) {
+                if (!G.warned) { G.warned = true; console.warn('God Mode: another card is already the home style (' + alt.__source + '). Switch it off there, or switch it off and on again on this card to take over.'); }
+              } else {
+                // This card is the home style: save its design (no images, entities or sub-button settings)
+                const style = {};
+                HS_SECTIONS.forEach(s => {
+                  const src = cfg[s] || {}; const o = {};
+                  Object.keys(src).forEach(k => { const v = src[k]; if (k.startsWith('theme_bg_') || v === null || v === undefined) return; if (typeof v === 'object' && !Array.isArray(v)) return; o[k] = v; });
+                  style[s] = o;
+                });
+                style.__source = hsSrc;
+                const js = JSON.stringify(style);
+                if (js !== JSON.stringify(G.style) && js !== G.saving) {
+                  G.saving = js;
+                  hass.connection.sendMessagePromise({ type: 'frontend/set_system_data', key: HS_KEY, value: style })
+                    .then(() => { G.style = style; })
+                    .catch(e => { G.saving = ''; console.warn('God Mode: home style could not be saved', e); });
+                }
+              }
+            }
+            const hsPart = (s) => hsUse ? { ...((HOME_STYLE || {})[s] || {}), ...(((G.style || {})[s]) || {}) } : {};
+
+            // Optional defaults for all cards (empty = none). null in a card = "no value".
+            const STD_TC = {};
+            const STD_MS = {};
+            const mitStd = (std, own) => { const o = { ...std, ...(own || {}) }; Object.keys(o).forEach(k => { if (o[k] === null) delete o[k]; }); return o; };
+            const tc = mitStd({ ...STD_TC, ...hsPart('theme_creator') }, cfg.theme_creator);
+            const ms = mitStd({ ...STD_MS, ...hsPart('manual_settings') }, cfg.manual_settings); // copy: presets don't write into the card config
+            const subCfg = cfg.sub_buttons_setup || {};
+            const logic = subCfg;
+            const imgCfg = subCfg;
+            // Image from the media picker: folder "www" -> /local/... ; every other media folder (e.g. "Local media" = /media) -> signed /media/... URL
+            const GB = window.__godModeImages || (window.__godModeImages = {});
+            const wwwBild = (m) => {
+              const id = (m && m.media_content_id) || '';
+              const t = id.match(/^media-source:\/\/media_source\/www\/(.+)$/);
+              if (t) return '/local/' + encodeURI(t[1]).replace(/['"()\\]/g, '');
+              const l = id.match(/^media-source:\/\/media_source\/([^/]+)\/(.+)$/);
+              if (!l || !hass || !hass.connection) return '';
+              const p = '/media/' + l[1] + '/' + l[2];
+              const c = GB[p];
+              if (c && c.url && c.until > Date.now()) return c.url;
+              if (!c || !c.loading) {
+                GB[p] = { ...(c || {}), loading: true };
+                hass.connection.sendMessagePromise({ type: 'auth/sign_path', path: encodeURI(p), expires: 86400 })
+                  .then(r => { GB[p] = { url: r.path, until: Date.now() + 82800000 }; try { this.hass = hass; } catch (e) {} })
+                  .catch(() => { GB[p] = { loading: false }; });
+              }
+              return (c && c.url) ? c.url : '';
+            };
+            const dc = cfg.dynamic_color || {}; 
+            const dc2 = dc.dynamic_color_2 || {}; 
+            const dc3 = dc2.dynamic_color_3 || {}; 
+            const animCfg = mitStd(hsPart('animations'), cfg.animations);
+
+            // --- 2. MATH (color conversion) ---
+            function rgbToHsl(r, g, b) {
+              r /= 255; g /= 255; b /= 255;
+              let max = Math.max(r, g, b), min = Math.min(r, g, b);
+              let h = 0, sat = 0, l = (max + min) / 2;
+              if (max !== min) {
+                let d = max - min;
+                sat = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+                if (max === r) h = (g - b) / d + (g < b ? 6 : 0);
+                else if (max === g) h = (b - r) / d + 2;
+                else if (max === b) h = (r - g) / d + 4;
+                h /= 6;
+              }
+              return [h * 360, sat * 100, l * 100];
+            }
+
+            function hslToRgb(h, sat, l) {
+              let r, g, b;
+              h /= 360; sat /= 100; l /= 100;
+              if (sat === 0) { r = g = b = l; } 
+              else {
+                const hue2rgb = function(p, q, t) {
+                  if (t < 0) t += 1; if (t > 1) t -= 1;
+                  if (t < 1/6) return p + (q - p) * 6 * t;
+                  if (t < 1/2) return q;
+                  if (t < 2/3) return p + (q - p) * (2/3 - t) * 6;
+                  return p;
+                };
+                let q = l < 0.5 ? l * (1 + sat) : l + sat - l * sat;
+                let p = 2 * l - q;
+                r = hue2rgb(p, q, h + 1/3); g = hue2rgb(p, q, h); b = hue2rgb(p, q, h - 1/3);
+              }
+              return [Math.round(r * 255), Math.round(g * 255), Math.round(b * 255)];
+            }
+
+            function parseColor(colorInput, defaultColor) {
+              if (!colorInput) return defaultColor;
+              if (Array.isArray(colorInput)) return colorInput.join(',');
+              if (typeof colorInput === 'string') {
+                let p = colorInput.match(/\d+/g);
+                if (p && p.length >= 3) return `${p[0]},${p[1]},${p[2]}`;
+              }
+              return defaultColor;
+            }
+
+            // --- 3. BASE VARIABLES ---
+            let outBackground = '0,0,0'; let outGradientBg = '0,0,0';
+            let outShadowColor = '255,255,255'; let outIconColor = '255,255,255';
+            let outIconBgColor = '0,0,0'; let txtColStr = '255,255,255';
+            let activeIconColor = '165,242,243'; 
+
+            let outGradientType = 'gradient_radial'; let outGradientPosition = 'bottom right';
+            let outGradientFirst = 0; let outGradientSecond = 0; 
+            let themeBaseOpacity = 0.8; let themeGradientOpacity = 0.8; let sliderOpac = 0.4;
+            let sStyle = 'frosted'; 
+
+            let isThemeEnabled = tc.enable_theme === true;
+            let isForceTheme = tc.force_theme === true;
+            let tDark1, tLight1, tLight2, tDark2;
+            let use4StopGradient = false;
+
+            // --- 4. THEME CREATOR LOGIC ---
+            if (isThemeEnabled && tc.theme_base_color) {
+              let bOffset = tc.theme_brightness !== undefined ? Number(tc.theme_brightness) : 0;
+              let dynSpread = tc.theme_dynamic !== undefined ? Number(tc.theme_dynamic) : 20;
+
+              let r1 = 0, g1 = 0, b1 = 0;
+              let p1 = parseColor(tc.theme_base_color, '0,0,0').split(',');
+              r1 = parseInt(p1[0]); g1 = parseInt(p1[1]); b1 = parseInt(p1[2]);
+              let hsl1 = rgbToHsl(r1, g1, b1);
+              
+              let centerL1 = Math.max(0, Math.min(100, hsl1[2] + bOffset));
+              let lightL1 = Math.max(5, Math.min(95, centerL1 + (dynSpread / 2)));
+              let darkL1  = Math.max(5, Math.min(95, centerL1 - (dynSpread / 2)));
+              
+              tLight1 = hslToRgb(hsl1[0], hsl1[1], lightL1).join(',');
+              tDark1 = hslToRgb(hsl1[0], hsl1[1], darkL1).join(',');
+              activeIconColor = hslToRgb(hsl1[0], hsl1[1], (lightL1 + darkL1) / 2).join(','); // middle between lightest and darkest shade
+              
+              outBackground = tLight1; outGradientBg = tDark1; 
+
+              let r2 = r1, g2 = g1, b2 = b1;
+              if (tc.theme_use_second_color && tc.theme_second_color) {
+                let p2 = parseColor(tc.theme_second_color, `${r1},${g1},${b1}`).split(',');
+                r2 = parseInt(p2[0]); g2 = parseInt(p2[1]); b2 = parseInt(p2[2]);
+                let hsl2 = rgbToHsl(r2, g2, b2);
+                
+                let centerL2 = Math.max(0, Math.min(100, hsl2[2] + bOffset));
+                let lightL2 = Math.max(5, Math.min(95, centerL2 + (dynSpread / 2)));
+                let darkL2 = Math.max(5, Math.min(95, centerL2 - (dynSpread / 2)));
+                
+                tLight2 = hslToRgb(hsl2[0], hsl2[1], lightL2).join(',');
+                tDark2 = hslToRgb(hsl2[0], hsl2[1], darkL2).join(',');
+                
+                use4StopGradient = true; outGradientBg = tDark2; 
+                // two colors: active color = middle of both middles
+                let am1 = hslToRgb(hsl1[0], hsl1[1], (lightL1 + darkL1) / 2), am2 = hslToRgb(hsl2[0], hsl2[1], (lightL2 + darkL2) / 2);
+                activeIconColor = [0,1,2].map(i => Math.round((am1[i] + am2[i]) / 2)).join(',');
+              }
+
+              let mixR = Math.round((r1 + r2) / 2); let mixG = Math.round((g1 + g2) / 2); let mixB = Math.round((b1 + b2) / 2);
+              let mixHsl = rgbToHsl(mixR, mixG, mixB);
+              let sat = mixHsl[1];
+              if (sat < 30 && (mixR !== mixG || mixG !== mixB)) sat = 30; 
+
+              outIconBgColor = hslToRgb(mixHsl[0], sat, 8).join(',');
+              outIconColor = hslToRgb(mixHsl[0], sat, 85).join(',');
+              txtColStr = hslToRgb(mixHsl[0], sat, 95).join(',');
+              outShadowColor = txtColStr; 
+              
+              let tOpac = tc.theme_opacity !== undefined ? tc.theme_opacity : 0.8;
+              themeBaseOpacity = tOpac; themeGradientOpacity = tOpac; sliderOpac = tOpac;
+              outGradientType = tc.theme_gradient_type || 'gradient_radial';
+              outGradientPosition = tc.theme_gradient_position || 'bottom right';
+              
+              if (use4StopGradient) { outGradientFirst = 44; outGradientSecond = 44; } 
+              else { outGradientFirst = 33; outGradientSecond = 33; }
+
+              let preset = tc.theme_shadow_preset || 'frost_midi';
+              if (preset === 'off') sStyle = 'off'; else if (preset === 'liquid') sStyle = 'liquid'; else if (preset === 'neumorph') sStyle = 'neumorph'; else sStyle = 'frosted';
+              if (preset === 'frost_mini') { if (isForceTheme || ms.shadow_light_size === undefined) ms.shadow_light_size = 2; if (isForceTheme || ms.shadow_light_bright === undefined) ms.shadow_light_bright = 0.2; }
+              if (preset === 'frost_midi') { if (isForceTheme || ms.shadow_light_size === undefined) ms.shadow_light_size = 5; if (isForceTheme || ms.shadow_light_bright === undefined) ms.shadow_light_bright = 0.5; }
+              if (preset === 'frost_max') { if (isForceTheme || ms.shadow_light_size === undefined) ms.shadow_light_size = 9; if (isForceTheme || ms.shadow_light_bright === undefined) ms.shadow_light_bright = 0.9; }
+            }
+
+            // --- 5. MANUAL SETTINGS ---
+            let borderRadius = ms.border_radius !== undefined ? ms.border_radius : 20;
+            let blurVal = ms.blur !== undefined ? ms.blur : 40;
+            let invertGrad = ms.gradient_invert === true;
+            
+            if (!isForceTheme) {
+              if (ms.opacity_base !== undefined) themeBaseOpacity = ms.opacity_base;
+              if (ms.opacity_gradient !== undefined) themeGradientOpacity = ms.opacity_gradient;
+              if (ms.opacity_slider !== undefined) sliderOpac = ms.opacity_slider;
+              if (ms.gradient_type && ms.gradient_type !== 'gradient_off') {
+                    outGradientType = ms.gradient_type;
+                    if (outGradientType === 'gradient_linear') {
+                       outGradientPosition = ms.gradient_rotation !== undefined ? ms.gradient_rotation : 90;
+                    } else {
+                       outGradientPosition = ms.gradient_position || 'center';
+                    }
+                  }
+              if (ms.gradient_first_pos !== undefined) outGradientFirst = ms.gradient_first_pos;
+              if (ms.gradient_second_pos !== undefined) outGradientSecond = (100 - ms.gradient_second_pos);
+              if (ms.shadow_style_manual && ms.shadow_style_manual !== 'auto') sStyle = ms.shadow_style_manual;
+              
+              if (ms.use_custom_shadow_light_color && ms.shadow_light_color) outShadowColor = parseColor(ms.shadow_light_color, outShadowColor);
+              if (ms.use_custom_text_color && ms.text_color) txtColStr = parseColor(ms.text_color, txtColStr);
+              if (ms.use_custom_override_icon_color && ms.override_icon_color) outIconColor = parseColor(ms.override_icon_color, outIconColor);
+              if (ms.use_custom_override_icon_bg && ms.override_icon_bg) outIconBgColor = parseColor(ms.override_icon_bg, outIconBgColor);
+            }
+
+            // --- 6. TEXT SETTINGS ---
+            let fontFam = ms.font_family !== 'default' && ms.font_family ? ms.font_family : 'inherit';
+            let fontTargetAll = ms.font_target === 'all';
+            let isTextItalic = ms.text_italic === true;
+            let isTextBold = ms.text_bold === true;
+            let isTextContrast = ms.text_contrast === true;
+            let contrastShadow = '1px 1px 0 #000, -1px -1px 0 #000, 1px -1px 0 #000, -1px 1px 0 #000, 0 0 3px #000';
+            let fontSzTitle = ms.font_size_title !== undefined ? ms.font_size_title : 20;
+            let fontSzSub = ms.font_size_subtitle !== undefined ? ms.font_size_subtitle : 14;
+            let fontSzButtons = ms.font_size_subbuttons !== undefined ? ms.font_size_subbuttons : 16;
+            let textGlowCss = isTextContrast ? `text-shadow: ${contrastShadow} !important;` : ms.text_glow === true ? `text-shadow: 0 0 5px rgba(255,255,255,0.7), 0 0 15px rgba(${activeIconColor},0.4), 0 0 30px rgba(${activeIconColor},0.2) !important;` : '';
+
+            // --- 7. SHADOW & BACKGROUND ---
+            let ls = parseFloat(ms.shadow_light_size !== undefined ? ms.shadow_light_size : 5);
+            let lb = parseFloat(ms.shadow_light_bright !== undefined ? ms.shadow_light_bright : 0.5);
+            let ls05 = Math.max(0, ls - 0.5), ls1 = ls + 1, lb4 = lb / 4;
+
+            const frostedShadow = `${ls05}px ${ls05}px ${ls}px 0px rgba(${outShadowColor}, ${lb}) inset, -${ls05}px -${ls05}px ${ls}px 0px rgba(${outShadowColor}, ${lb4}) inset, 0px ${ls}px ${ls1}px 0px rgba(0, 0, 0, ${lb4})`;
+            const liquidShadow = `3px 3px 0.5px -3.5px rgba(${outShadowColor}, 0.30) inset, -2px -2px 0.5px -2px rgba(${outShadowColor}, 0.30) inset, 0 0 8px 1px rgba(${outShadowColor}, 0.10) inset, 0 0 2px 0 rgba(0, 0, 0, 0.10)`;
+            const neumorphShadow = `-${ls05}px -${ls05}px ${ls1}px rgba(${outShadowColor},${lb}), ${ls05}px ${ls05}px ${ls1}px rgba(0,0,0,${lb4})`;
+
+            const getShadowCss = (val) => {
+               if (!val || val.includes('off')) return 'none';
+               if (val.includes('liquid')) return liquidShadow;
+               if (val.includes('neumorph')) return neumorphShadow;
+               return frostedShadow; 
+            };
+
+            let cssMainShadow = getShadowCss(ms.shadow_main && ms.shadow_main !== 'auto' ? ms.shadow_main : sStyle);
+            let cssIconShadow = getShadowCss(ms.shadow_icon && ms.shadow_icon !== 'auto' ? ms.shadow_icon : sStyle);
+            let cssSubShadow  = getShadowCss(ms.shadow_sub && ms.shadow_sub !== 'auto' ? ms.shadow_sub : sStyle);
+            let baseSubShadow = (cssSubShadow !== 'none' && cssSubShadow.includes('inset')) ? cssSubShadow.split('inset')[0] + 'inset, ' : '';
+
+            let bgString = '';
+            let o1 = themeBaseOpacity; let o2 = themeGradientOpacity;
+            if (use4StopGradient && (isThemeEnabled || isForceTheme)) {
+                let s1 = invertGrad ? tLight1 : tDark1; let s2 = invertGrad ? tDark1  : tLight1;
+                let s3 = invertGrad ? tDark2  : tLight2; let s4 = invertGrad ? tLight2 : tDark2;
+                let stop1 = `rgba(${s1}, ${o1}) 0%`; let stop2 = `rgba(${s2}, ${o1}) ${outGradientFirst}%`;
+                let stop3 = `rgba(${s3}, ${o2}) ${100 - outGradientSecond}%`; let stop4 = `rgba(${s4}, ${o2}) 100%`;
+                if (outGradientType === 'gradient_linear') bgString = `linear-gradient(${outGradientPosition}deg, ${stop1}, ${stop2}, ${stop3}, ${stop4})`;
+                else bgString = `radial-gradient(circle at ${outGradientPosition}, ${stop1}, ${stop2}, ${stop3}, ${stop4})`;
+            } else {
+                let cBg = invertGrad ? outGradientBg : outBackground; let cGr = invertGrad ? outBackground : outGradientBg;
+                let c1 = `rgba(${cBg}, ${o1}) ${outGradientFirst}%`; let c2 = `rgba(${cGr}, ${o2}) ${100 - outGradientSecond}%`;
+                if (outGradientType === 'gradient_linear') bgString = `linear-gradient(${outGradientPosition}deg, ${c1}, ${c2})`;
+                else bgString = `radial-gradient(circle at ${outGradientPosition}, ${c1}, ${c2})`;
+            }
+
+            // --- 8. BASE CSS ---
+            let css = `
+              ha-card { background: transparent !important; backdrop-filter: none; border-radius: ${borderRadius}px; border: none !important; overflow: visible !important; }
+              .bubble-button-background { opacity: 0 !important; background: transparent !important; }
+              .bubble-container { position: relative !important; background: ${bgString} !important; border-radius: ${borderRadius}px !important; box-shadow: ${cssMainShadow !== 'none' ? cssMainShadow + ' !important' : 'none !important'}; }
+              .bubble-container:before { content: ''; position: absolute; inset: 0; z-index: -1; border-radius: inherit; -webkit-backdrop-filter: blur(${blurVal}px); backdrop-filter: blur(${blurVal}px); }
+              .bubble-icon-container { background: rgba(${outIconBgColor}, 0.5) !important; box-shadow: ${cssIconShadow !== 'none' ? cssIconShadow + ' !important' : 'none !important'}; }
+              .bubble-icon { opacity: 1 !important; color: rgb(${outIconColor}) !important; transition: all 0.2s ease; }
+              .bubble-sub-button, .bubble-day-chip, .bubble-media-button, .bubble-cover-button { box-shadow: ${cssSubShadow !== 'none' ? cssSubShadow + ' !important' : 'none !important'}; background-color: rgba(0,0,0,0.45) !important; }
+              .bubble-sub-button .bubble-button-background { opacity: 1 !important; background: inherit !important; }
+              .bubble-sub-button-slider { box-shadow: ${cssSubShadow !== 'none' ? cssSubShadow + ' !important' : 'none !important'}; }
+
+              .bubble-container [class*="name"]:not([class*="sub-button"]):not([class*="sub-slider"]), .bubble-container [class*="state"]:not([class*="sub-button"]):not([class*="sub-slider"]), .bubble-container [class*="title"]:not([class*="sub-button"]):not([class*="sub-slider"]), .bubble-container [class*="artist"]:not([class*="sub-button"]):not([class*="sub-slider"]), .bubble-container [class*="info"]:not([class*="sub-button"]):not([class*="sub-slider"]), .bubble-container ha-marquee {
+                ${isTextBold ? 'font-weight: 900 !important;' : ''}
+                ${isTextItalic ? 'font-style: italic !important;' : ''}
+                ${textGlowCss}
+                color: rgb(${txtColStr}) !important; overflow: visible !important; line-height: normal !important; padding-bottom: 4px !important; 
+              }
+              
+              .bubble-container .bubble-name, .bubble-container .bubble-title {
+                ${fontFam !== 'inherit' ? 'font-family: ' + fontFam + ' !important;' : ''}
+              }
+              .bubble-container .bubble-state, .bubble-container .bubble-artist, .bubble-container .bubble-info, .bubble-container ha-marquee {
+                ${fontTargetAll && fontFam !== 'inherit' ? 'font-family: ' + fontFam + ' !important;' : ''}
+              }
+              
+              .bubble-container [class*="name"]:not([class*="sub-button"]):not([class*="sub-slider"]), .bubble-container [class*="title"]:not([class*="sub-button"]):not([class*="sub-slider"]), .bubble-container .bubble-media-player-info > *:first-child { font-size: ${fontSzTitle}px !important; }
+              .bubble-container [class*="state"]:not([class*="sub-button"]):not([class*="sub-slider"]), .bubble-container [class*="artist"]:not([class*="sub-button"]):not([class*="sub-slider"]), .bubble-container [class*="sub"]:not([class*="sub-button"]):not([class*="sub-slider"]), .bubble-container .bubble-media-player-info > *:nth-child(2) { font-size: ${fontSzSub}px !important; color: rgba(${txtColStr}, 0.75) !important; }
+              
+              .bubble-sub-button, .bubble-sub-button *, .bubble-sub-button-container * {
+                ${fontTargetAll && fontFam !== 'inherit' ? 'font-family: ' + fontFam + ' !important;' : ''}
+                ${isTextItalic ? 'font-style: italic !important;' : 'font-style: normal !important;'}
+                ${isTextBold ? 'font-weight: 900 !important;' : ''}
+                font-size: ${fontSzButtons}px !important; 
+              }
+              .bubble-container .bubble-sub-button-icon { color: rgba(${txtColStr}, 0.75) !important; } /* Symbole in Textfarbe, wie bisher gewohnt */
+              ${ms.sub_top_space > 0 ? `.bubble-sub-button-bottom-container { padding-top: ${ms.sub_top_space}px !important; box-sizing: border-box !important; }` : ''}
+              ${ms.sub_row_gap > 0 ? `.bubble-sub-button-bottom-container.groups-layout-rows { gap: ${ms.sub_row_gap}px !important; }` : ''}
+              ${ms.sub_height > 0 ? `${ms.sub_height_target === 'all' ? '.bubble-sub-button' : '.bubble-sub-button-bottom-container .bubble-sub-button'} { --bubble-sub-button-height: ${ms.sub_height}px !important; height: ${ms.sub_height}px !important; min-height: 0 !important; }` : ''}
+              ${ms.sub_bottom_margin > 0 ? `.bubble-sub-button-bottom-container { padding-bottom: ${ms.sub_bottom_margin}px !important; box-sizing: border-box !important; }` : ''}
+            `;
+
+            // --- HIGH CONTRAST (black text outline) ---
+            if (isTextContrast) {
+              css += `.bubble-name, .bubble-state, .bubble-sub-button-name-container, .bubble-sub-button-name-container *, .bubble-sub-button .bubble-name, .bubble-sub-button .bubble-state { text-shadow: ${contrastShadow} !important; }`;
+            }
+
+            // --- CUSTOM BACKGROUND IMAGE (below the theme color) ---
+            let bgImg = (tc.theme_bg_image || '').toString().trim().replace(/['"()\\]/g, '');
+            // media picker has priority: images from the media folder "www" (= /config/www) become /local/...
+            let bgPick = tc.theme_bg_media_off === true ? '' : wwwBild(tc.theme_bg_media);
+            if (bgPick) bgImg = bgPick;
+            if (bgImg) {
+              css += `ha-card { background: url('${bgImg}') center / cover no-repeat !important; }
+                      .bubble-container:before { -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }`;
+            }
+
+            if (ms.use_custom_override_sub_bg && ms.override_sub_bg && !isForceTheme) {
+              let sbg = parseColor(ms.override_sub_bg, '0,0,0');
+              css += `.bubble-sub-button { background-color: rgba(${sbg}, 0.5) !important; }`;
+            }
+
+            // --- THE TAP EFFECT ---
+            let tapEnabled = ms.tap_glow_enable;
+            let customTapColor = ms.tap_glow_color ? parseColor(ms.tap_glow_color, '') : '';
+            if (ms.use_custom_tap_glow_color === false) customTapColor = ''; 
+            
+            let tapDur = ms.tap_glow_duration !== undefined ? ms.tap_glow_duration : 1.5;
+
+            if (tapEnabled) {
+              let mainTapC = customTapColor ? customTapColor : activeIconColor;
+              css += `
+                .bubble-sub-button, .bubble-icon-container { 
+                  transition: background-color ${tapDur}s ease-out, box-shadow ${tapDur}s ease-out !important; 
+                }
+                .bubble-icon-container:active {
+                  background-color: rgba(${mainTapC}, 0.8) !important;
+                  box-shadow: inset 0 0 20px 2px rgba(255,255,255,0.4) !important;
+                  transition: 0s !important;
+                }
+              `;
+            }
+
+            // --- 8.5 ASYNC ANIMATIONS, MATH & GLOBAL KEYFRAMES ---
+            if (this._rndDelay === undefined) { this._rndDelay = (Math.random() * 20).toFixed(2); }
+            let desyncDelay = `-${this._rndDelay}s`;
+            
+            // dynamic shimmer timing
+            let shSpeed = animCfg.shimmer_speed !== undefined ? parseFloat(animCfg.shimmer_speed) : 1.5;
+            let shPause = animCfg.shimmer_pause !== undefined ? parseFloat(animCfg.shimmer_pause) : 3.0;
+            let shTotal = shSpeed + shPause;
+            let shPerc = Math.round((shSpeed / shTotal) * 100);
+
+            // dynamic scanner path (outside vs. inside)
+            let scanMode = animCfg.scan_mode || 'outside';
+            // "inside": the laser starts exactly at the left edge and stops exactly at the right edge.
+            // "outside": the laser starts hidden on the left and leaves hidden on the right.
+            let scanKf = scanMode === 'inside' 
+              ? `0% { left: 0%; transform: translateX(0%); } 100% { left: 100%; transform: translateX(-100%); }` 
+              : `0% { left: 0%; transform: translateX(-250%); } 100% { left: 100%; transform: translateX(150%); }`;
+
+            // --- 9. STATES, IMAGES & BUTTON LOGIC ---
+            let states;
+            try {
+              if (typeof hass !== 'undefined') states = hass.states;
+              else if (this._hass) states = this._hass.states;
+              else { const ha = document.querySelector('home-assistant'); if (ha && ha.hass) states = ha.hass.states; }
+            } catch (err) {}
+
+            let overrideSliderColor = '';
+
+            if (states) {
+              css += `
+                @keyframes subGlowAnim { 0% { box-shadow: var(--sub-shadow-active), 0 0 2px 0px var(--sub-glow-base); } 100% { box-shadow: var(--sub-shadow-active), 0 0 12px 5px var(--sub-glow-color); } }
+                @keyframes rgbShiftSub { 0% { filter: hue-rotate(0deg); background-position: 0% 50%; } 100% { filter: hue-rotate(360deg); background-position: 100% 50%; } }
+                @keyframes subShimmer { 0% { left: -100%; } ${shPerc}% { left: 200%; } 100% { left: 200%; } }
+                @keyframes subScanAnim { ${scanKf} }
+                @keyframes subRadarAnim { 0% { transform: scale(1); opacity: 1; } 100% { transform: scale(1.15, 1.3); opacity: 0; } }
+                @keyframes subHeartbeat { 0% { transform: scale(1); } 15% { transform: scale(1.3); } 30% { transform: scale(1); } 45% { transform: scale(1.3); } 100% { transform: scale(1); } }
+                @keyframes subSpin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } } @keyframes subAlarm { 0% { opacity: 1; } 50% { opacity: 0; } }
+                @keyframes subTextFlicker { 0%, 19%, 21%, 23%, 25%, 54%, 56%, 100% { opacity: 1; } 20%, 24%, 55% { opacity: 0.2; } }
+                @keyframes subIconFlicker { 0%, 19%, 21%, 23%, 25%, 54%, 56%, 100% { opacity: 1; filter: drop-shadow(0 0 5px var(--sub-glow-color)); } 20%, 24%, 55% { opacity: 0.2; filter: none; } }
+              `;
+
+              const getSubAnimCss = (animType, btnClass, colorStr, shadowActive) => {
+                let gSp = animCfg.glow_speed !== undefined ? animCfg.glow_speed : 2.0;
+                let rgbOp = animCfg.rgb_opacity !== undefined ? animCfg.rgb_opacity : 1.0;
+                let rgbAng = animCfg.rgb_angle !== undefined ? animCfg.rgb_angle : 90;
+                let rgbSp = animCfg.rgb_speed !== undefined ? animCfg.rgb_speed : 5.0;
+                let scSp = animCfg.scan_speed !== undefined ? animCfg.scan_speed : 2.5;
+                let radSp = animCfg.radar_speed !== undefined ? animCfg.radar_speed : 2.0;
+                let hbSp = animCfg.hb_speed !== undefined ? animCfg.hb_speed : 2.0;
+                let flSp = animCfg.flicker_speed !== undefined ? animCfg.flicker_speed * 1.5 : 3.0;
+                let spSp = animCfg.spin_speed !== undefined ? animCfg.spin_speed : 4.0;
+                let spDir = animCfg.spin_dir === 'left' ? 'reverse' : 'normal';
+
+                let rgbGrad = `rgba(255,0,0,${rgbOp}), rgba(255,115,0,${rgbOp}), rgba(255,251,0,${rgbOp}), rgba(72,255,0,${rgbOp}), rgba(0,255,213,${rgbOp}), rgba(0,43,255,${rgbOp}), rgba(122,0,255,${rgbOp}), rgba(255,0,200,${rgbOp}), rgba(255,0,0,${rgbOp})`;
+
+                if (animType === 'glow') { return `${btnClass} { --sub-glow-color: rgba(${colorStr}, 0.8); --sub-glow-base: rgba(${colorStr}, 0.2); --sub-shadow-active: ${shadowActive}; overflow: visible !important; animation: subGlowAnim ${gSp}s ease-in-out infinite alternate !important; }`; } 
+                else if (animType === 'rgb_strip') { return `${btnClass} { background: linear-gradient(${rgbAng}deg, ${rgbGrad}) !important; background-size: 200% 200% !important; animation: rgbShiftSub ${rgbSp}s linear ${desyncDelay} infinite !important; }`; } 
+                else if (animType === 'shimmer') { return `${btnClass} { overflow: hidden !important; } ${btnClass}::after { content: ""; position: absolute; top: 0; left: -100%; width: 50%; height: 100%; background: linear-gradient(to right, rgba(255,255,255,0) 0%, rgba(255,255,255,0.4) 50%, rgba(255,255,255,0) 100%); transform: skewX(-20deg); animation: subShimmer ${shTotal}s ${desyncDelay} infinite; z-index: 1; pointer-events: none; }`; } 
+                else if (animType === 'security_scan') { return `${btnClass} { overflow: hidden !important; } ${btnClass}::before { content: ""; position: absolute; top: 0; left: 0; width: 15px; height: 100%; background: rgba(${colorStr}, 0.8); box-shadow: 0 0 10px 2px rgba(${colorStr}, 0.6); z-index: 0; animation: subScanAnim ${scSp}s ease-in-out ${desyncDelay} infinite alternate; pointer-events: none; }`; } 
+                else if (animType === 'radar') { return `${btnClass} { overflow: visible !important; } ${btnClass}::before { content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: 0 0 8px 3px rgba(${colorStr}, 0.5); z-index: -1 !important; pointer-events: none; animation: subRadarAnim ${radSp}s cubic-bezier(0, 0, 0.2, 1) ${desyncDelay} infinite !important; }`; } 
+                else if (animType === 'heartbeat') { return `${btnClass} ha-icon { animation: subHeartbeat ${hbSp}s ease-in-out ${desyncDelay} infinite !important; }`; } 
+                else if (animType === 'flicker') { return `${btnClass} { --sub-glow-color: rgba(${colorStr}, 0.8); animation: subTextFlicker ${flSp}s ${desyncDelay} infinite alternate !important; } ${btnClass} ha-icon { animation: subIconFlicker ${flSp}s ${desyncDelay} infinite alternate !important; }`; } 
+                else if (animType === 'spin') { return `${btnClass} ha-icon { animation: subSpin ${spSp}s linear ${desyncDelay} infinite ${spDir} !important; }`; }
+                else if (animType === 'alarm') { return `${btnClass} { overflow: hidden !important; } ${btnClass} > * { position: relative; z-index: 1; } ${btnClass}::after { content: ""; position: absolute; inset: 0; border-radius: inherit; background: rgba(255, 30, 30, 0.85); z-index: 0; pointer-events: none; animation: subAlarm 1s steps(1, end) infinite !important; }`; }   // 09.12.2026: rot blinken
+                return '';
+              };
+
+              for (let i = 1; i <= 12; i++) {   // up to sub-button 12
+                const entityId = logic[`b${i}_entity`];
+                const attr = typeof logic[`b${i}_attribute`] === 'string' ? logic[`b${i}_attribute`].replace(/[: ]/g, '') : null;
+                let btnColorStr = (logic[`use_custom_b${i}_color`] && logic[`b${i}_color`]) ? parseColor(logic[`b${i}_color`], activeIconColor) : activeIconColor;
+                let subAnim = logic[`b${i}_anim`] || 'none';
+                const cImg = (imgCfg[`b${i}_media_off`] !== true && wwwBild(imgCfg[`b${i}_media`])) || imgCfg[`b${i}_image`]; 
+                if (cImg && cImg.trim() !== '') { css += `.bubble-sub-button-${i} { background-image: url('${cImg}') !important; background-size: cover !important; background-position: center !important; background-repeat: no-repeat !important; }`; }
+                if (imgCfg[`b${i}_hide_icon`] === true || (cImg && imgCfg[`b${i}_hide_icon`] === undefined)) { css += `.bubble-sub-button-${i} .bubble-icon-container, .bubble-sub-button-${i} ha-icon { display: none !important; }`; }
+                if (imgCfg[`b${i}_hide_text`] === true) { css += `.bubble-sub-button-${i} [class*="name"], .bubble-sub-button-${i} [class*="state"], .bubble-sub-button-${i} > span { display: none !important; color: transparent !important; }`; }
+
+                if (entityId && states[entityId]) {
+                  let activeShadow = `${cssSubShadow !== 'none' ? cssSubShadow + ', ' : ''}inset 0 0 12px rgba(${btnColorStr}, 0.6)`; // light border stays in the active state too
+                  const entity = states[entityId];
+                  let rawVal = entity.state;
+                  if (attr && entity.attributes && entity.attributes[attr] !== undefined) rawVal = entity.attributes[attr];
+                  
+                  let valStr = String(rawVal).toLowerCase();
+                  let valNum = parseFloat(valStr);
+                  let isActive = ['on', 'playing', 'active', 'open', 'true', 'home'].includes(valStr) || (!isNaN(valNum) && valNum > 0);
+
+                  if (isActive) {
+                    css += `.bubble-sub-button-${i} { background-color: rgba(${btnColorStr}, 0.4) !important; box-shadow: ${activeShadow} !important; } .bubble-sub-button-${i} .bubble-icon, .bubble-sub-button-${i} ha-icon { color: rgb(${btnColorStr}) !important; filter: drop-shadow(0px 0px 6px rgba(${btnColorStr}, 0.8)); }`;
+                    if (i == 1 || i === '1') overrideSliderColor = `rgba(${btnColorStr}, 0.8)`;
+                    css += getSubAnimCss(subAnim, `.bubble-sub-button-${i}`, btnColorStr, activeShadow);
+                  }
+                }
+
+                if (tapEnabled) {
+                  let tc = customTapColor ? customTapColor : btnColorStr;
+                  css += `.bubble-sub-button-${i}:active {
+                    background-color: rgba(${tc}, 0.8) !important;
+                    box-shadow: inset 0 0 15px 2px rgba(255,255,255,0.4) !important;
+                    transition: 0s !important;
+                  }`;
+                }
+              }
+
+              const buildScale = (enable, btnIdx, entId, rawAttr, minV, maxV, useCustMin, minC, useCustMax, maxC, defaultMin, defaultMax) => {
+                if (enable && entId && states[entId] && btnIdx) {
+                  const att = typeof rawAttr === 'string' ? rawAttr.replace(/[: ]/g, '') : rawAttr;
+                  let rVal = states[entId].state;
+                  if (att && states[entId].attributes && states[entId].attributes[att] !== undefined) rVal = states[entId].attributes[att];
+                  
+                  let cur = parseFloat(String(rVal).replace(',', '.')), min = parseFloat(String(minV).replace(',', '.')), max = parseFloat(String(maxV).replace(',', '.'));
+                  
+                  if (!isNaN(cur) && !isNaN(min) && !isNaN(max)) {
+                    let p = Math.max(0, Math.min(1, (cur - min) / (max - min)));
+                    let actualMinC = (useCustMin && minC) ? minC : defaultMin;
+                    let actualMaxC = (useCustMax && maxC) ? maxC : defaultMax;
+                    
+                    const hslMin = rgbToHsl(actualMinC[0], actualMinC[1], actualMinC[2]);
+                    const hslMax = rgbToHsl(actualMaxC[0], actualMaxC[1], actualMaxC[2]);
+                    const h = hslMin[0] + p * (hslMax[0] - hslMin[0]), sat = hslMin[1] + p * (hslMax[1] - hslMin[1]), l = hslMin[2] + p * (hslMax[2] - hslMin[2]);
+
+                    let fRgb = hslToRgb(h, sat, l);
+                    let dynRgbStr = `${fRgb[0]},${fRgb[1]},${fRgb[2]}`;
+                    let cssC = `rgb(${dynRgbStr})`;
+                    let dShadow = `${cssSubShadow !== 'none' ? cssSubShadow + ', ' : ''}inset 0 0 8px rgba(255,255,255, 0.2)`;
+                    let sAnim = logic[`b${btnIdx}_anim`] || 'none';
+
+                    css += `
+                      .bubble-sub-button-${btnIdx} { background-color: ${cssC} !important; box-shadow: ${dShadow} !important; opacity: 1 !important; } 
+                      .bubble-sub-button-${btnIdx} .bubble-range-fill { background-color: ${cssC} !important; } 
+                      .bubble-sub-button-${btnIdx} div, .bubble-sub-button-${btnIdx} span { font-weight: 900 !important; color: white !important; text-shadow: 1px 1px 0 #000, -1px -1px 0 #000, 1px -1px 0 #000, -1px 1px 0 #000 !important; } 
+                      .bubble-sub-button-${btnIdx} ha-icon, .bubble-sub-button-${btnIdx} .bubble-icon { --card-mod-icon-color: white !important; color: white !important; filter: drop-shadow(1.5px 1.5px 0px #000) drop-shadow(-1.5px -1.5px 0px #000) drop-shadow(1.5px -1.5px 0px #000) drop-shadow(-1.5px 1.5px 0px #000) !important; }
+                    `;
+                    if (sAnim !== 'alarm') css += getSubAnimCss(sAnim, `.bubble-sub-button-${btnIdx}`, dynRgbStr, dShadow);   // alarm only via the entity state
+                    if (btnIdx == 1 || btnIdx === '1') overrideSliderColor = cssC;
+                    // slider "always visible": Bubble Card adds it to the group without a number, so find the button via the card config
+                    const sbc = (this.config && this.config.sub_button) || {};
+                    const flatSb = [];
+                    const addSb = (arr) => (Array.isArray(arr) ? arr : []).forEach(x => { if (x && Array.isArray(x.group)) x.group.forEach(y => y && flatSb.push(y)); else if (x) flatSb.push(x); });
+                    if (Array.isArray(sbc)) addSb(sbc); else { addSb(sbc.main); addSb(sbc.bottom); }
+                    const dcSb = flatSb[Number(btnIdx) - 1];
+                    if (dcSb && dcSb.sub_button_type === 'slider' && dcSb.always_visible) {
+                      css += `.bubble-sub-slider-wrapper.inline .bubble-range-fill { background-color: ${cssC} !important; }`;
+                    }
+
+                    if (tapEnabled) {
+                      let tcDyn = customTapColor ? customTapColor : dynRgbStr;
+                      css += `.bubble-sub-button-${btnIdx}:active {
+                        background-color: rgba(${tcDyn}, 0.8) !important;
+                        box-shadow: inset 0 0 15px 2px rgba(255,255,255,0.4) !important;
+                        transition: 0s !important;
+                      }`;
+                    }
+                  }
+                }
+              };
+
+              buildScale(dc.dc_enable, dc.dc_button || 2, dc.dc_entity, dc.dc_attribute, dc.dc_min_val, dc.dc_max_val, dc.use_custom_dc_min_color, dc.dc_min_color, dc.use_custom_dc_max_color, dc.dc_max_color, [0, 0, 255], [255, 0, 0]);
+              buildScale(dc2.dc2_enable, dc2.dc2_button || 3, dc2.dc2_entity, dc2.dc2_attribute, dc2.dc2_min_val, dc2.dc2_max_val, dc2.use_custom_dc2_min_color, dc2.dc2_min_color, dc2.use_custom_dc2_max_color, dc2.dc2_max_color, [50, 50, 50], [255, 200, 0]);
+              buildScale(dc3.dc3_enable, dc3.dc3_button || 4, dc3.dc3_entity, dc3.dc3_attribute, dc3.dc3_min_val, dc3.dc3_max_val, dc3.use_custom_dc3_min_color, dc3.dc3_min_color, dc3.use_custom_dc3_max_color, dc3.dc3_max_color, [50, 50, 50], [0, 255, 0]);
+            }
+            
+           // --- 10. MAIN CARD ANIMATIONS ---
+            let animOnlyOn = animCfg.anim_only_on !== false; 
+            let animCard = animCfg.anim_card || 'none';
+            let animIcon = animCfg.anim_icon || 'none';
+
+            if (animCard === 'alarm' || animIcon === 'alarm') {
+              const aEnt = animCfg.alarm_entity;
+              const aState = aEnt && states && states[aEnt] ? String(states[aEnt].state).toLowerCase() : null;
+              const mEnt = this.config ? this.config.entity : null;
+              const mState = mEnt && states && states[mEnt] ? String(states[mEnt].state).toLowerCase() : 'off';
+              const aktiv = (s) => ['on', 'playing', 'active', 'open', 'true', 'home', 'problem', 'detected'].includes(s) || parseFloat(s) > 0;
+              const alarmAn = aEnt ? aktiv(aState) : (!animOnlyOn || aktiv(mState));
+              if (alarmAn) {
+                const aSp = animCfg.alarm_speed || 1; const aOp = animCfg.alarm_opacity !== undefined ? animCfg.alarm_opacity : 0.85;
+                css += `@keyframes gmAlarm { 0% { opacity: 1; } 50% { opacity: 0; } }`;
+                if (animCard === 'alarm') css += `.bubble-container { overflow: hidden !important; } .bubble-container::after { content: ""; position: absolute; inset: 0; border-radius: inherit; background: rgba(255, 30, 30, ${aOp}); z-index: 0; pointer-events: none; animation: gmAlarm ${aSp}s steps(1, end) infinite !important; } .bubble-name, .bubble-icon-container, .bubble-state, .bubble-sub-button, .bubble-sub-button-container { z-index: 2 !important; position: relative; }`;
+                if (animIcon === 'alarm') css += `.bubble-icon-container { overflow: hidden !important; position: relative; } .bubble-icon-container::after { content: ""; position: absolute; inset: 0; border-radius: inherit; background: rgba(255, 30, 30, ${aOp}); z-index: 0; pointer-events: none; animation: gmAlarm ${aSp}s steps(1, end) infinite !important; } .bubble-icon { position: relative; z-index: 1 !important; }`;
+              }
+            }
+            if (animCard !== 'none' || animIcon !== 'none') {
+              let mainEntityId = this.config ? this.config.entity : null;
+              let mainState = 'off';
+              if (mainEntityId && states && states[mainEntityId]) { mainState = states[mainEntityId].state; }
+              let isMainActive = ['on', 'playing', 'active', 'open', 'true', 'home', 'above_horizon'].includes(String(mainState).toLowerCase()) || parseFloat(mainState) > 0;
+
+              if (!animOnlyOn || isMainActive) {
+                // safe color lookup (ignores missing switches)
+                let gColor = animCfg.glow_color ? parseColor(animCfg.glow_color, activeIconColor) : activeIconColor;
+                if (animCfg.glow_use_custom_color === false) gColor = activeIconColor;
+                
+                let sColor = animCfg.shimmer_color ? parseColor(animCfg.shimmer_color, '255,255,255') : '255,255,255';
+                if (animCfg.shimmer_use_custom_color === false) sColor = '255,255,255';
+                
+                let scColor = animCfg.scan_color ? parseColor(animCfg.scan_color, '255,0,0') : '255,0,0';
+                if (animCfg.scan_use_custom_color === false) scColor = '255,0,0';
+
+                // separate, safe colors for the icons
+                let rColor = animCfg.radar_color ? parseColor(animCfg.radar_color, activeIconColor) : activeIconColor;
+                if (animCfg.radar_use_custom_color === false) rColor = activeIconColor;
+
+                let hColor = animCfg.hb_color ? parseColor(animCfg.hb_color, activeIconColor) : activeIconColor;
+                if (animCfg.hb_use_custom_color === false) hColor = activeIconColor;
+
+                let fColor = animCfg.flicker_color ? parseColor(animCfg.flicker_color, activeIconColor) : activeIconColor;
+                if (animCfg.flicker_use_custom_color === false) fColor = activeIconColor;
+                
+                css += `
+                  @keyframes mainGlow { 0% { box-shadow: 0 0 5px 1px rgba(${gColor}, 0.2); } 100% { box-shadow: 0 0 ${animCfg.glow_intensity !== undefined ? animCfg.glow_intensity * 4 : 20}px ${animCfg.glow_size !== undefined ? animCfg.glow_size * 1.5 : 7.5}px rgba(${gColor}, 0.8); } }
+                  @keyframes mainShimmer { 0% { left: -100%; } ${shPerc}% { left: 200%; } 100% { left: 200%; } }
+                  @keyframes mainScan { ${scanKf} }
+                  @keyframes mainRadar { 0% { transform: scale(1); opacity: 1; } 100% { transform: scale(${1 + ((animCfg.radar_size || 5) / 4)}); opacity: 0; } }
+                  @keyframes mainHeartbeat { 0% { transform: scale(1); } 15% { transform: scale(1.3); } 30% { transform: scale(1); } 45% { transform: scale(1.3); } 100% { transform: scale(1); } }
+                  @keyframes mainTextFlicker { 0%, 19%, 21%, 23%, 25%, 54%, 56%, 100% { opacity: 1; text-shadow: 0 0 10px rgb(${fColor}); } 20%, 24%, 55% { opacity: 0.2; text-shadow: none; } }
+                  @keyframes mainIconFlicker { 0%, 19%, 21%, 23%, 25%, 54%, 56%, 100% { opacity: 1; filter: drop-shadow(0 0 8px rgb(${fColor})); } 20%, 24%, 55% { opacity: 0.2; filter: none; } }
+                  @keyframes mainSpin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+                `;
+
+                if (animCard === 'glow') { 
+                  css += `
+                    ha-card, .bubble-button-card-container, .bubble-container { overflow: visible !important; }
+                    .bubble-container::after { content: ""; position: absolute; inset: 0; border-radius: inherit; z-index: -2; pointer-events: none; animation: mainGlow ${animCfg.glow_speed || 2}s ease-in-out infinite alternate !important; }`; 
+                }
+                else if (animCard === 'morphing' || animCard === 'safari_fix') { 
+                  let delay = (animCfg.morph_sync !== false) ? '0s' : desyncDelay;
+                  css += `.bubble-button-card-container { overflow: hidden !important; } .bubble-button-background { display: none !important; } 
+                          .bubble-button-card-container::before { content: ""; position: absolute; top: 0; left: -50%; width: 200%; height: 100%; background: linear-gradient(270deg, rgba(${outBackground},${themeBaseOpacity}), rgba(${outGradientBg},${themeGradientOpacity}), rgba(${outBackground},${themeBaseOpacity})); z-index: 0; pointer-events: none; animation: safariMove ${animCfg.morph_speed || 4}s ease-in-out ${delay} infinite alternate !important; } 
+                          .bubble-name, .bubble-icon-container, .bubble-state, .bubble-sub-button { z-index: 1 !important; } 
+                          @keyframes safariMove { 0% { transform: translateX(-25%); } 100% { transform: translateX(25%); } }`; 
+                }
+                else if (animCard === 'rgb_strip') { 
+                  let delay = (animCfg.rgb_sync !== false) ? '0s' : desyncDelay;
+                  let rgbOp = animCfg.rgb_opacity !== undefined ? animCfg.rgb_opacity : 1.0;
+                  let rgbAng = animCfg.rgb_angle !== undefined ? animCfg.rgb_angle : 90;
+                  let rgbSp = animCfg.rgb_speed !== undefined ? animCfg.rgb_speed : 5.0;
+                  let rgbGrad = `rgba(255,0,0,${rgbOp}), rgba(255,115,0,${rgbOp}), rgba(255,251,0,${rgbOp}), rgba(72,255,0,${rgbOp}), rgba(0,255,213,${rgbOp}), rgba(0,43,255,${rgbOp}), rgba(122,0,255,${rgbOp}), rgba(255,0,200,${rgbOp}), rgba(255,0,0,${rgbOp})`;
+
+                  css += `.bubble-button-card-container { background: linear-gradient(${rgbAng}deg, ${rgbGrad}) !important; background-size: 200% 200% !important; animation: rgbShift ${rgbSp}s linear ${delay} infinite; } 
+                          @keyframes rgbShift { 0% { filter: hue-rotate(0deg); background-position: 0% 50%; } 100% { filter: hue-rotate(360deg); background-position: 100% 50%; } }`; 
+                }
+                else if (animCard === 'shimmer') { 
+                  let delay = (animCfg.shimmer_sync !== false) ? '0s' : desyncDelay;
+                  css += `.bubble-container { overflow: hidden !important; } 
+                          .bubble-container::after { content: ""; position: absolute; top: 0; left: -100%; width: ${(animCfg.shimmer_size || 5) * 10}%; height: 100%; background: linear-gradient(to right, rgba(${sColor},0) 0%, rgba(${sColor},0.3) 50%, rgba(${sColor},0) 100%); transform: skewX(-20deg); animation: mainShimmer ${shTotal}s ${delay} infinite; z-index: 1; pointer-events: none; } 
+                          .bubble-name, .bubble-icon-container, .bubble-state, .bubble-sub-button { z-index: 2 !important; position: relative; }`; 
+                }
+                else if (animCard === 'security_scan') { 
+                  let delay = (animCfg.scan_sync !== false) ? '0s' : desyncDelay;
+                  css += `.bubble-container { overflow: hidden !important; } 
+                          .bubble-container::after { content: ""; position: absolute; top: 0; left: 0; width: ${(animCfg.scan_size || 5) * 4}px; height: 100%; background: rgba(${scColor}, ${animCfg.scan_opac || 0.8}); box-shadow: 0 0 15px 5px rgba(${scColor}, 0.6); z-index: 1; animation: mainScan ${animCfg.scan_speed || 2.5}s ease-in-out ${delay} infinite alternate; pointer-events: none; } 
+                          .bubble-name, .bubble-icon-container, .bubble-state, .bubble-sub-button { z-index: 2 !important; position: relative; }`; 
+                }
+
+                if (animIcon === 'radar') { 
+                  let delay = (animCfg.radar_sync !== false) ? '0s' : desyncDelay;
+                  css += `.bubble-icon-container { overflow: visible !important; position: relative; z-index: 2 !important; } .bubble-icon { z-index: 3 !important; } 
+                          .bubble-icon-container::after { content: ""; position: absolute; inset: 0; border-radius: 50%; box-shadow: 0 0 10px 4px rgba(${rColor}, ${Math.min(1, (animCfg.radar_intensity || 5) * 0.15)}); z-index: 1 !important; pointer-events: none; animation: mainRadar ${animCfg.radar_speed || 2}s cubic-bezier(0, 0, 0.2, 1) ${delay} infinite !important; }`; 
+                }
+                else if (animIcon === 'heartbeat') { 
+                  let delay = (animCfg.hb_sync !== false) ? '0s' : desyncDelay;
+                  css += `.bubble-icon { color: rgb(${hColor}) !important; animation: mainHeartbeat ${animCfg.hb_speed || 2}s ease-in-out ${delay} infinite !important; }`; 
+                }
+                else if (animIcon === 'flicker') { 
+                  let delay = (animCfg.flicker_sync !== false) ? '0s' : desyncDelay;
+                  css += `.bubble-name { color: rgb(${fColor}) !important; animation: mainTextFlicker ${animCfg.flicker_speed * 1.5 || 3}s ${delay} infinite alternate !important; } 
+                          .bubble-icon { color: rgb(${fColor}) !important; animation: mainIconFlicker ${animCfg.flicker_speed * 1.5 || 3}s ${delay} infinite alternate !important; }`; 
+                }
+                else if (animIcon === 'spin') { 
+                  let delay = (animCfg.spin_sync !== false) ? '0s' : desyncDelay;
+                  css += `.bubble-icon { animation: mainSpin ${animCfg.spin_speed || 4}s linear ${delay} infinite ${animCfg.spin_dir === 'left' ? 'reverse' : 'normal'} !important; }`; 
+                }
+              } 
+            }
+
+            // --- 11. THE PRECISION SLEDGEHAMMER ---
+            window.setTimeout(() => {
+              try {
+                const applyHardStyle = (selector, styleProp, value) => {
+                  let elements = [];
+                  if (this.shadowRoot) elements = [...this.shadowRoot.querySelectorAll(selector)];
+                  if (this.querySelectorAll) elements = [...elements, ...this.querySelectorAll(selector)];
+                  elements.forEach(el => { if (value === null) el.style.removeProperty(styleProp); else el.style.setProperty(styleProp, value, "important"); });
+                };
+
+                applyHardStyle(".bubble-name", "font-weight", isTextBold ? "900" : "normal");
+                applyHardStyle(".bubble-name", "font-style", isTextItalic ? "italic" : "normal");
+                applyHardStyle(".bubble-name", "font-size", `${fontSzTitle}px`);
+                applyHardStyle(".bubble-name", "color", `rgb(${txtColStr})`);
+                applyHardStyle(".bubble-state", "font-size", `${fontSzSub}px`);
+                applyHardStyle(".bubble-state", "color", `rgba(${txtColStr}, 0.75)`);
+                applyHardStyle(".bubble-state", "font-style", isTextItalic ? "italic" : "normal");
+                applyHardStyle(".bubble-sub-button, .bubble-sub-button *", "font-size", `${fontSzButtons}px`);
+                applyHardStyle(".bubble-sub-button, .bubble-sub-button *", "font-weight", isTextBold ? "bold" : null);
+                applyHardStyle(".bubble-name, .bubble-state, .bubble-sub-button", "text-shadow", isTextContrast ? contrastShadow : ms.text_glow === true ? `0 0 5px rgba(255,255,255,0.7), 0 0 15px rgba(${activeIconColor},0.4)` : null);
+              } catch (err) { console.error("Holzhammer Fehler:", err); }
+            }, 150);
+
+            return css;
+          } catch (err) { return "/* Fehler */"; }
+        })()}
+  editor:
+    - type: expandable
+      name: home_style
+      title: '🏠 Home style'
+      icon: mdi:home-heart
+      expanded: false
+      schema:
+        - type: constant
+          name: hs_info_text
+          label: |
+            Set up one card until you like it, then switch on "This card is the home style" there. Its design (theme, manual settings and effects) is saved in Home Assistant for all users and devices. Every card with "Use home style" takes over everything it does not set itself. Settings of a card always win. Images, entities, sub-buttons and color scales are not part of the home style. Saving needs an admin user. Only one card can be the home style: if another card already is, switch it off there first (or switch it off and on again on the new card to take over).
+        - name: hs_use
+          label: 'Use home style (empty settings of this card come from the home style)'
+          default: true
+          selector:
+            boolean: {}
+        - name: hs_master
+          label: '💾 This card is the home style (saves its design for all cards)'
+          default: false
+          selector:
+            boolean: {}
+    - type: expandable
+      name: theme_creator
+      title: 🎨 Theme Creator (Magic)
+      icon: mdi:palette
+      expanded: false
+      schema:
+        - name: enable_theme
+          label: '✨ MAGIC BUTTON: Enable theme!'
+          selector:
+            boolean: {}
+        - type: expandable
+          name: info_box
+          title: 'ℹ️ What does this switch do? (Expand here)'
+          schema:
+            - type: constant
+              name: dummy_info_text
+              label: |
+                This switch turns on the magic theme. Pick one base color and the module builds the whole card from it: background, gradient, icon colors, sub-buttons and slider in matching light and dark shades. Use the settings below to fine-tune brightness, color dynamics, opacity, gradient and the light & shadow preset.
+        - name: theme_base_color
+          label: '1. Base color (hue)'
+          selector:
+            color_rgb: {}
+        - type: expandable
+          title: '🎨 2. Second color for gradient (optional)'
+          icon: mdi:palette-outline
+          schema:
+            - name: theme_use_second_color
+              label: 'Enable second color? (Overrides automatic color dynamics)'
+              default: false
+              selector:
+                boolean: {}
+            - name: theme_second_color
+              label: '2. Choose color'
+              selector:
+                color_rgb: {}
+        - name: theme_brightness
+          label: 'Overall brightness (+ lighter / - darker)'
+          default: 0
+          selector:
+            number:
+              min: -50
+              max: 50
+              step: 1
+        - name: theme_dynamic
+          label: 'Color dynamics (single color only, 0 = flat -> 100 = max. light/dark range of the chosen color)'
+          default: 63
+          selector:
+            number:
+              min: 0
+              max: 100
+              step: 1
+        - name: theme_opacity
+          label: 'Global opacity (background & slider)'
+          default: 0.5
+          selector:
+            number:
+              min: 0.1
+              max: 1
+              step: 0.05
+        - name: theme_gradient_type
+          label: 'Gradient'
+          default: 'gradient_radial'
+          selector:
+            select:
+              options:
+                - label: 'Radial (circular)'
+                  value: gradient_radial
+                - label: 'Linear (straight)'
+                  value: gradient_linear
+              mode: dropdown
+        - name: theme_gradient_position
+          label: 'Gradient position (radial) / angle (linear)'
+          default: 'top left'
+          selector:
+            select:
+              options:
+                - label: 'Center (radial)'
+                  value: center
+                - label: 'Top left (radial)'
+                  value: top left
+                - label: 'Bottom right (radial)'
+                  value: bottom right
+                - label: '0° (linear - bottom to top)'
+                  value: '0'
+                - label: '45° (linear - diagonal)'
+                  value: '45'
+                - label: '90° (linear - left to right)'
+                  value: '90'
+                - label: 'Fine-tuning ... see section: Light & Shadow'
+              mode: dropdown
+        - name: theme_shadow_preset
+          label: 'Light & shadow (preset)'
+          default: 'neumorph'
+          selector:
+            select:
+              options:
+                - label: '❌ Off (flat)'
+                  value: false
+                - label: '💧 Liquid glass'
+                  value: liquid
+                - label: '☁️ Neumorph (soft grip)'
+                  value: neumorph
+                - label: '🧊 Frost: Mini (subtle)'
+                  value: frost_mini
+                - label: '🧊 Frost: Midi (default)'
+                  value: frost_midi
+                - label: '🧊 Frost: Max (strong)'
+                  value: frost_max
+              mode: dropdown
+        - name: theme_bg_media
+          label: '🖼️ Choose card background (folder "www", upload possible there)'
+          selector:
+            media:
+              accept:
+                - image/*
+        - name: theme_bg_media_off
+          label: '🗑️ Don''t use the chosen image (the image path below applies again)'
+          default: false
+          selector:
+            boolean: {}
+        - name: theme_bg_image
+          label: '🖼️ Custom card background (image path, e.g. /local/pics/my_card.jpg, empty = no image)'
+          default: ''
+          selector:
+            text: {}
+        - name: force_theme
+          label: '🚀 Theme has priority (ignores manual design settings; structural ones like font, border etc. still apply!)'
+          default: false
+          selector:
+            boolean: {}
+    - type: expandable
+      name: manual_settings
+      title: '🛠️ Manual settings'
+      icon: mdi:tune-variant
+      expanded: false
+      schema:
+        - type: expandable
+          title: '📐 1. Spacing, shape & opacity'
+          schema:
+            - name: border_radius
+              label: 'Corner radius'
+              default: 15
+              selector:
+                number:
+                  min: 0
+                  max: 50
+                  step: 1
+                  unit_of_measurement: px
+            - name: blur
+              label: 'Background blur'
+              default: 10
+              selector:
+                number:
+                  min: 0
+                  max: 100
+                  step: 1
+            - name: opacity_base
+              label: 'Opacity color 1 (background)'
+              default: 0
+              selector:
+                number:
+                  min: 0
+                  max: 1
+                  step: 0.05
+            - name: opacity_gradient
+              label: 'Opacity color 2 (gradient)'
+              default: 0.8
+              selector:
+                number:
+                  min: 0
+                  max: 1
+                  step: 0.05
+            - name: opacity_slider
+              label: 'Slider opacity'
+              default: 0.8
+              selector:
+                number:
+                  min: 0
+                  max: 1
+                  step: 0.1
+            - name: sub_top_space
+              label: 'Space above the bottom button rows (0 = off)'
+              default: 0
+              selector:
+                number:
+                  min: 0
+                  max: 50
+                  step: 1
+            - name: sub_row_gap
+              label: 'Gap between bottom button rows (0 = off)'
+              default: 5
+              selector:
+                number:
+                  min: 0
+                  max: 50
+                  step: 1
+            - name: sub_bottom_margin
+              label: 'Space below the bottom button rows (0 = off)'
+              default: 2
+              selector:
+                number:
+                  min: 0
+                  max: 50
+                  step: 1
+            - name: sub_height
+              label: 'Sub-button height (0 = off, the height from the card editor applies)'
+              default: 25
+              selector:
+                number:
+                  min: 0
+                  max: 60
+                  step: 1
+            - name: sub_height_target
+              label: 'Height applies to'
+              default: 'bottom'
+              selector:
+                select:
+                  mode: dropdown
+                  options:
+                    - label: 'Bottom button rows only'
+                      value: bottom
+                    - label: 'All sub-buttons (including top right)'
+                      value: all
+        - type: expandable
+          title: '🔤 2. Text & labels'
+          schema:
+            - name: font_family
+              label: 'Font'
+              default: '''Satisfy'', cursive'
+              selector:
+                select:
+                  mode: dropdown
+                  options:
+                    - label: 'Default'
+                      value: default
+                    - label: Satisfy
+                      value: '''Satisfy'', cursive'
+                    - label: Audiowide
+                      value: '''Audiowide'', sans-serif'
+                    - label: 'Orbitron (techno)'
+                      value: '''Orbitron'', sans-serif'
+                    - label: 'Share Tech Mono (digital)'
+                      value: '''ShareTechMono'', monospace'
+            - name: font_target
+              label: 'Apply font to'
+              default: 'all'
+              selector:
+                select:
+                  mode: dropdown
+                  options:
+                    - label: 'Title only'
+                      value: default
+                    - label: 'Everything (title, state, buttons)'
+                      value: all
+            - name: text_italic
+              label: 'Italic text?'
+              default: false
+              selector:
+                boolean: {}
+            - name: text_bold
+              label: 'Bold text?'
+              default: true
+              selector:
+                boolean: {}
+            - name: text_contrast
+              label: 'High contrast (black text outline, readable on images)'
+              default: true
+              selector:
+                boolean: {}
+            - name: text_glow
+              label: 'Text glow? Not together with high contrast (high contrast wins)'
+              default: false
+              selector:
+                boolean: {}
+            - name: font_size_title
+              label: 'Size: main title'
+              default: 20
+              selector:
+                number:
+                  min: 8
+                  max: 40
+            - name: font_size_subtitle
+              label: 'Size: subtitle, e.g. state'
+              default: 14
+              selector:
+                number:
+                  min: 8
+                  max: 30
+            - name: font_size_subbuttons
+              label: 'Size: sub-buttons'
+              default: 16
+              selector:
+                number:
+                  min: 8
+                  max: 30
+            - name: use_custom_text_color
+              label: '🎨 Use custom text color?'
+              default: false
+              selector:
+                boolean: {}
+            - name: text_color
+              label: 'Text color (manual)'
+              selector:
+                color_rgb: {}
+        - type: expandable
+          title: '🌓 3. Light, shadow & gradient'
+          schema:
+            - name: shadow_style_manual
+              label: 'Style for all elements'
+              default: frosted
+              selector:
+                select:
+                  mode: dropdown
+                  options:
+                    - label: '❌ Off'
+                      value: false
+                    - label: '🧊 Frosted glass'
+                      value: frosted
+                    - label: '💧 Liquid glass'
+                      value: liquid
+                    - label: '☁️ Neumorph (soft grip)'
+                      value: neumorph
+            - name: shadow_main
+              label: 'Style main card'
+              default: auto
+              selector:
+                select:
+                  mode: dropdown
+                  options:
+                    - label: '🤖 Automatic'
+                      value: auto
+                    - label: '❌ Off'
+                      value: main_shadow_off
+                    - label: '🧊 Frosted glass'
+                      value: main_shadow_frosted
+                    - label: '💧 Liquid glass'
+                      value: main_shadow_liquid
+                    - label: '☁️ Soft grip'
+                      value: main_shadow_neumorph
+            - name: shadow_icon
+              label: 'Style main icon'
+              default: auto
+              selector:
+                select:
+                  mode: dropdown
+                  options:
+                    - label: '🤖 Automatic'
+                      value: auto
+                    - label: '❌ Off'
+                      value: icon_shadow_off
+                    - label: '🧊 Frosted glass'
+                      value: icon_shadow_frosted
+                    - label: '💧 Liquid glass'
+                      value: icon_shadow_liquid
+                    - label: '☁️ Soft grip'
+                      value: icon_shadow_neumorph
+            - name: shadow_sub
+              label: 'Style sub-buttons'
+              default: auto
+              selector:
+                select:
+                  mode: dropdown
+                  options:
+                    - label: '🤖 Automatic'
+                      value: auto
+                    - label: '❌ Off'
+                      value: sub_shadow_off
+                    - label: '🧊 Frosted glass'
+                      value: sub_shadow_frosted
+                    - label: '💧 Liquid glass'
+                      value: sub_shadow_liquid
+                    - label: '☁️ Soft grip'
+                      value: sub_shadow_neumorph
+            - name: shadow_light_size
+              label: 'Light / shadow size'
+              default: 5
+              selector:
+                number:
+                  min: 0
+                  max: 20
+                  step: 0.5
+            - name: shadow_light_bright
+              label: 'Light brightness'
+              default: 0.5
+              selector:
+                number:
+                  min: 0
+                  max: 1
+                  step: 0.1
+            - name: use_custom_shadow_light_color
+              label: '🎨 Use custom light color?'
+              default: false
+              selector:
+                boolean: {}
+            - name: shadow_light_color
+              label: 'Light color'
+              selector:
+                color_rgb: {}
+            - type: expandable
+              title: '🌈 Gradient'
+              icon: mdi:gradient-horizontal
+              expanded: false
+              schema:
+                - name: gradient_invert
+                  label: 'Reverse gradient'
+                  default: false
+                  selector:
+                    boolean: {}
+                - name: gradient_type
+                  label: Type
+                  default: 'gradient_linear'
+                  required: true
+                  selector:
+                    select:
+                      options:
+                        - label: 'Off'
+                          value: gradient_off
+                        - label: Linear
+                          value: gradient_linear
+                        - label: Radial
+                          value: gradient_radial
+                      multiple: false
+                      custom_value: false
+                      mode: list
+                - name: gradient_rotation
+                  label: 'Rotation (linear only)'
+                  default: 125
+                  selector:
+                    number:
+                      min: 0
+                      max: 360
+                      step: 1
+                      unit_of_measurement: °
+                - name: gradient_position
+                  label: 'Gradient position (radial only)'
+                  default: 'top left'
+                  selector:
+                    select:
+                      mode: dropdown
+                      options:
+                        - label: 'Center'
+                          value: center
+                        - label: 'Left'
+                          value: left
+                        - label: 'Top left'
+                          value: top left
+                        - label: 'Top'
+                          value: top
+                        - label: 'Top right'
+                          value: top right
+                        - label: 'Right'
+                          value: right
+                        - label: 'Bottom right'
+                          value: bottom right
+                        - label: 'Bottom'
+                          value: bottom
+                        - label: 'Bottom left'
+                          value: bottom left
+                - name: gradient_first_pos
+                  label: 'Share color 1 (%)'
+                  default: 33
+                  selector:
+                    number:
+                      min: 0
+                      max: 100
+                      unit_of_measurement: '%'
+                - name: gradient_second_pos
+                  label: 'Share color 2 (%)'
+                  default: 33
+                  selector:
+                    number:
+                      min: 0
+                      max: 100
+                      unit_of_measurement: '%'
+        - type: expandable
+          title: '🎨 4. Colors & tap effect'
+          schema:
+            - name: tap_glow_enable
+              label: 'Enable glow on tap?'
+              default: false
+              selector:
+                boolean: {}
+            - name: tap_glow_color
+              label: 'Tap effect color'
+              selector:
+                color_rgb: {}
+            - name: tap_glow_duration
+              label: 'Tap effect duration (seconds)'
+              default: 1.5
+              selector:
+                number:
+                  min: 0.1
+                  max: 4
+                  step: 0.1
+                  unit_of_measurement: s
+            - name: use_custom_override_icon_color
+              label: '🎨 Use custom main icon color?'
+              default: false
+              selector:
+                boolean: {}
+            - name: override_icon_color
+              label: 'Main icon color'
+              selector:
+                color_rgb: {}
+            - name: use_custom_override_icon_bg
+              label: '🎨 Use custom main icon background?'
+              default: false
+              selector:
+                boolean: {}
+            - name: override_icon_bg
+              label: 'Main icon background'
+              selector:
+                color_rgb: {}
+            - name: use_custom_override_sub_bg
+              label: '🎨 Use custom sub-button background?'
+              default: false
+              selector:
+                boolean: {}
+            - name: override_sub_bg
+              label: 'Sub-button background'
+              selector:
+                color_rgb: {}
+    - type: expandable
+      name: sub_buttons_setup
+      title: '🔘 Sub-buttons (active state, images & animation)'
+      icon: mdi:gesture-tap-button
+      schema:
+        - type: expandable
+          title: Button 1
+          schema:
+            - name: b1_entity
+              label: 'Entity'
+              selector:
+                entity: {}
+            - name: b1_attribute
+              label: 'Attribute (optional)'
+              selector:
+                text: {}
+            - name: use_custom_b1_color
+              label: '🎨 Use custom color when active?'
+              default: false
+              selector:
+                boolean: {}
+            - name: b1_color
+              label: 'Color when active'
+              selector:
+                color_rgb: {}
+            - name: b1_media
+              label: '🖼️ Choose image (folder "www", has priority over the path)'
+              selector:
+                media:
+                  accept:
+                    - image/*
+            - name: b1_media_off
+              label: '🗑️ Don''t use the chosen image'
+              default: false
+              selector:
+                boolean: {}
+            - name: b1_image
+              label: 'Custom image (path)'
+              selector:
+                text: {}
+            - name: b1_hide_icon
+              label: 'Hide normal icon?'
+              default: true
+              selector:
+                boolean: {}
+            - name: b1_hide_text
+              label: 'Hide label?'
+              default: false
+              selector:
+                boolean: {}
+            - type: expandable
+              title: '🎬 Button 1 animations'
+              schema:
+                - name: b1_anim
+                  label: '🎬 Button 1 animation (when active)'
+                  default: none
+                  selector:
+                    select:
+                      mode: dropdown
+                      options:
+                        - label: '❌ Off'
+                          value: none
+                        - label: '🌟 Glow (pulsing)'
+                          value: glow
+                        - label: '🌈 RGB strip'
+                          value: rgb_strip
+                        - label: '✨ Glass shimmer'
+                          value: shimmer
+                        - label: '🚨 Security scan'
+                          value: security_scan
+                        - label: '📡 Radar ping'
+                          value: radar
+                        - label: '❤️ Heartbeat'
+                          value: heartbeat
+                        - label: '⚠️ System error (flicker)'
+                          value: flicker
+                        - label: '⚙️ Spin (rotate)'
+                          value: spin
+                        - label: '🛎️ Alarm (flashing red)'
+                          value: alarm
+        - type: expandable
+          title: Button 2
+          schema:
+            - name: b2_entity
+              label: 'Entity'
+              selector:
+                entity: {}
+            - name: b2_attribute
+              label: 'Attribute (optional)'
+              selector:
+                text: {}
+            - name: use_custom_b2_color
+              label: '🎨 Use custom color when active?'
+              default: false
+              selector:
+                boolean: {}
+            - name: b2_color
+              label: 'Color when active'
+              selector:
+                color_rgb: {}
+            - name: b2_media
+              label: '🖼️ Choose image (folder "www", has priority over the path)'
+              selector:
+                media:
+                  accept:
+                    - image/*
+            - name: b2_media_off
+              label: '🗑️ Don''t use the chosen image'
+              default: false
+              selector:
+                boolean: {}
+            - name: b2_image
+              label: 'Custom image (path)'
+              selector:
+                text: {}
+            - name: b2_hide_icon
+              label: 'Hide normal icon?'
+              default: true
+              selector:
+                boolean: {}
+            - name: b2_hide_text
+              label: 'Hide label?'
+              default: false
+              selector:
+                boolean: {}
+            - type: expandable
+              title: '🎬 Button 2 animations'
+              schema:
+                - name: b2_anim
+                  label: '🎬 Button 2 animation (when active)'
+                  default: none
+                  selector:
+                    select:
+                      mode: dropdown
+                      options:
+                        - label: '❌ Off'
+                          value: none
+                        - label: '🌟 Glow (pulsing)'
+                          value: glow
+                        - label: '🌈 RGB strip'
+                          value: rgb_strip
+                        - label: '✨ Glass shimmer'
+                          value: shimmer
+                        - label: '🚨 Security scan'
+                          value: security_scan
+                        - label: '📡 Radar ping'
+                          value: radar
+                        - label: '❤️ Heartbeat'
+                          value: heartbeat
+                        - label: '⚠️ System error (flicker)'
+                          value: flicker
+                        - label: '⚙️ Spin (rotate)'
+                          value: spin
+                        - label: '🛎️ Alarm (flashing red)'
+                          value: alarm
+        - type: expandable
+          title: Button 3
+          schema:
+            - name: b3_entity
+              label: 'Entity'
+              selector:
+                entity: {}
+            - name: b3_attribute
+              label: 'Attribute (optional)'
+              selector:
+                text: {}
+            - name: use_custom_b3_color
+              label: '🎨 Use custom color when active?'
+              default: false
+              selector:
+                boolean: {}
+            - name: b3_color
+              label: 'Color when active'
+              selector:
+                color_rgb: {}
+            - name: b3_media
+              label: '🖼️ Choose image (folder "www", has priority over the path)'
+              selector:
+                media:
+                  accept:
+                    - image/*
+            - name: b3_media_off
+              label: '🗑️ Don''t use the chosen image'
+              default: false
+              selector:
+                boolean: {}
+            - name: b3_image
+              label: 'Custom image (path)'
+              selector:
+                text: {}
+            - name: b3_hide_icon
+              label: 'Hide normal icon?'
+              default: true
+              selector:
+                boolean: {}
+            - name: b3_hide_text
+              label: 'Hide label?'
+              default: false
+              selector:
+                boolean: {}
+            - type: expandable
+              title: '🎬 Button 3 animations'
+              schema:
+                - name: b3_anim
+                  label: '🎬 Button 3 animation (when active)'
+                  default: none
+                  selector:
+                    select:
+                      mode: dropdown
+                      options:
+                        - label: '❌ Off'
+                          value: none
+                        - label: '🌟 Glow (pulsing)'
+                          value: glow
+                        - label: '🌈 RGB strip'
+                          value: rgb_strip
+                        - label: '✨ Glass shimmer'
+                          value: shimmer
+                        - label: '🚨 Security scan'
+                          value: security_scan
+                        - label: '📡 Radar ping'
+                          value: radar
+                        - label: '❤️ Heartbeat'
+                          value: heartbeat
+                        - label: '⚠️ System error (flicker)'
+                          value: flicker
+                        - label: '⚙️ Spin (rotate)'
+                          value: spin
+                        - label: '🛎️ Alarm (flashing red)'
+                          value: alarm
+        - type: expandable
+          title: Button 4
+          schema:
+            - name: b4_entity
+              label: 'Entity'
+              selector:
+                entity: {}
+            - name: b4_attribute
+              label: 'Attribute (optional)'
+              selector:
+                text: {}
+            - name: use_custom_b4_color
+              label: '🎨 Use custom color when active?'
+              default: false
+              selector:
+                boolean: {}
+            - name: b4_color
+              label: 'Color when active'
+              selector:
+                color_rgb: {}
+            - name: b4_media
+              label: '🖼️ Choose image (folder "www", has priority over the path)'
+              selector:
+                media:
+                  accept:
+                    - image/*
+            - name: b4_media_off
+              label: '🗑️ Don''t use the chosen image'
+              default: false
+              selector:
+                boolean: {}
+            - name: b4_image
+              label: 'Custom image (path)'
+              selector:
+                text: {}
+            - name: b4_hide_icon
+              label: 'Hide normal icon?'
+              default: true
+              selector:
+                boolean: {}
+            - name: b4_hide_text
+              label: 'Hide label?'
+              default: false
+              selector:
+                boolean: {}
+            - type: expandable
+              title: '🎬 Button 4 animations'
+              schema:
+                - name: b4_anim
+                  label: '🎬 Button 4 animation (when active)'
+                  default: none
+                  selector:
+                    select:
+                      mode: dropdown
+                      options:
+                        - label: '❌ Off'
+                          value: none
+                        - label: '🌟 Glow (pulsing)'
+                          value: glow
+                        - label: '🌈 RGB strip'
+                          value: rgb_strip
+                        - label: '✨ Glass shimmer'
+                          value: shimmer
+                        - label: '🚨 Security scan'
+                          value: security_scan
+                        - label: '📡 Radar ping'
+                          value: radar
+                        - label: '❤️ Heartbeat'
+                          value: heartbeat
+                        - label: '⚠️ System error (flicker)'
+                          value: flicker
+                        - label: '⚙️ Spin (rotate)'
+                          value: spin
+                        - label: '🛎️ Alarm (flashing red)'
+                          value: alarm
+        - type: expandable
+          title: Button 5
+          schema:
+            - name: b5_entity
+              label: 'Entity'
+              selector:
+                entity: {}
+            - name: b5_attribute
+              label: 'Attribute (optional)'
+              selector:
+                text: {}
+            - name: use_custom_b5_color
+              label: '🎨 Use custom color when active?'
+              default: false
+              selector:
+                boolean: {}
+            - name: b5_color
+              label: 'Color when active'
+              selector:
+                color_rgb: {}
+            - name: b5_media
+              label: '🖼️ Choose image (folder "www", has priority over the path)'
+              selector:
+                media:
+                  accept:
+                    - image/*
+            - name: b5_media_off
+              label: '🗑️ Don''t use the chosen image'
+              default: false
+              selector:
+                boolean: {}
+            - name: b5_image
+              label: 'Custom image (path)'
+              selector:
+                text: {}
+            - name: b5_hide_icon
+              label: 'Hide normal icon?'
+              default: true
+              selector:
+                boolean: {}
+            - name: b5_hide_text
+              label: 'Hide label?'
+              default: false
+              selector:
+                boolean: {}
+            - type: expandable
+              title: '🎬 Button 5 animations'
+              schema:
+                - name: b5_anim
+                  label: '🎬 Button 5 animation (when active)'
+                  default: none
+                  selector:
+                    select:
+                      mode: dropdown
+                      options:
+                        - label: '❌ Off'
+                          value: none
+                        - label: '🌟 Glow (pulsing)'
+                          value: glow
+                        - label: '🌈 RGB strip'
+                          value: rgb_strip
+                        - label: '✨ Glass shimmer'
+                          value: shimmer
+                        - label: '🚨 Security scan'
+                          value: security_scan
+                        - label: '📡 Radar ping'
+                          value: radar
+                        - label: '❤️ Heartbeat'
+                          value: heartbeat
+                        - label: '⚠️ System error (flicker)'
+                          value: flicker
+                        - label: '⚙️ Spin (rotate)'
+                          value: spin
+                        - label: '🛎️ Alarm (flashing red)'
+                          value: alarm
+        - type: expandable
+          label: 'More sub-buttons'
+          schema:
+            - type: expandable
+              title: Button 6
+              schema:
+                - name: b6_entity
+                  label: 'Entity'
+                  selector:
+                    entity: {}
+                - name: b6_attribute
+                  label: 'Attribute (optional)'
+                  selector:
+                    text: {}
+                - name: use_custom_b6_color
+                  label: '🎨 Use custom color when active?'
+                  default: false
+                  selector:
+                    boolean: {}
+                - name: b6_color
+                  label: 'Color when active'
+                  selector:
+                    color_rgb: {}
+                - name: b6_media
+                  label: '🖼️ Choose image (folder "www", has priority over the path)'
+                  selector:
+                    media:
+                      accept:
+                        - image/*
+                - name: b6_media_off
+                  label: '🗑️ Don''t use the chosen image'
+                  default: false
+                  selector:
+                    boolean: {}
+                - name: b6_image
+                  label: 'Custom image (path)'
+                  selector:
+                    text: {}
+                - name: b6_hide_icon
+                  label: 'Hide normal icon?'
+                  default: true
+                  selector:
+                    boolean: {}
+                - name: b6_hide_text
+                  label: 'Hide label?'
+                  default: false
+                  selector:
+                    boolean: {}
+                - type: expandable
+                  title: '🎬 Button 6 animations'
+                  schema:
+                    - name: b6_anim
+                      label: '🎬 Button 6 animation (when active)'
+                      default: none
+                      selector:
+                        select:
+                          mode: dropdown
+                          options:
+                            - label: '❌ Off'
+                              value: none
+                            - label: '🌟 Glow (pulsing)'
+                              value: glow
+                            - label: '🌈 RGB strip'
+                              value: rgb_strip
+                            - label: '✨ Glass shimmer'
+                              value: shimmer
+                            - label: '🚨 Security scan'
+                              value: security_scan
+                            - label: '📡 Radar ping'
+                              value: radar
+                            - label: '❤️ Heartbeat'
+                              value: heartbeat
+                            - label: '⚠️ System error (flicker)'
+                              value: flicker
+                            - label: '⚙️ Spin (rotate)'
+                              value: spin
+                            - label: '🛎️ Alarm (flashing red)'
+                              value: alarm
+            - type: expandable
+              title: Button 7
+              schema:
+                - name: b7_entity
+                  label: 'Entity'
+                  selector:
+                    entity: {}
+                - name: b7_attribute
+                  label: 'Attribute (optional)'
+                  selector:
+                    text: {}
+                - name: use_custom_b7_color
+                  label: '🎨 Use custom color when active?'
+                  default: false
+                  selector:
+                    boolean: {}
+                - name: b7_color
+                  label: 'Color when active'
+                  selector:
+                    color_rgb: {}
+                - name: b7_media
+                  label: '🖼️ Choose image (folder "www", has priority over the path)'
+                  selector:
+                    media:
+                      accept:
+                        - image/*
+                - name: b7_media_off
+                  label: '🗑️ Don''t use the chosen image'
+                  default: false
+                  selector:
+                    boolean: {}
+                - name: b7_image
+                  label: 'Custom image (path)'
+                  selector:
+                    text: {}
+                - name: b7_hide_icon
+                  label: 'Hide normal icon?'
+                  default: true
+                  selector:
+                    boolean: {}
+                - name: b7_hide_text
+                  label: 'Hide label?'
+                  default: false
+                  selector:
+                    boolean: {}
+                - type: expandable
+                  title: '🎬 Button 7 animations'
+                  schema:
+                    - name: b7_anim
+                      label: '🎬 Button 7 animation (when active)'
+                      default: none
+                      selector:
+                        select:
+                          mode: dropdown
+                          options:
+                            - label: '❌ Off'
+                              value: none
+                            - label: '🌟 Glow (pulsing)'
+                              value: glow
+                            - label: '🌈 RGB strip'
+                              value: rgb_strip
+                            - label: '✨ Glass shimmer'
+                              value: shimmer
+                            - label: '🚨 Security scan'
+                              value: security_scan
+                            - label: '📡 Radar ping'
+                              value: radar
+                            - label: '❤️ Heartbeat'
+                              value: heartbeat
+                            - label: '⚠️ System error (flicker)'
+                              value: flicker
+                            - label: '⚙️ Spin (rotate)'
+                              value: spin
+                            - label: '🛎️ Alarm (flashing red)'
+                              value: alarm
+            - type: expandable
+              title: Button 8
+              schema:
+                - name: b8_entity
+                  label: 'Entity'
+                  selector:
+                    entity: {}
+                - name: b8_attribute
+                  label: 'Attribute (optional)'
+                  selector:
+                    text: {}
+                - name: use_custom_b8_color
+                  label: '🎨 Use custom color when active?'
+                  default: false
+                  selector:
+                    boolean: {}
+                - name: b8_color
+                  label: 'Color when active'
+                  selector:
+                    color_rgb: {}
+                - name: b8_media
+                  label: '🖼️ Choose image (folder "www", has priority over the path)'
+                  selector:
+                    media:
+                      accept:
+                        - image/*
+                - name: b8_media_off
+                  label: '🗑️ Don''t use the chosen image'
+                  default: false
+                  selector:
+                    boolean: {}
+                - name: b8_image
+                  label: 'Custom image (path)'
+                  selector:
+                    text: {}
+                - name: b8_hide_icon
+                  label: 'Hide normal icon?'
+                  default: true
+                  selector:
+                    boolean: {}
+                - name: b8_hide_text
+                  label: 'Hide label?'
+                  default: false
+                  selector:
+                    boolean: {}
+                - type: expandable
+                  title: '🎬 Button 8 animations'
+                  schema:
+                    - name: b8_anim
+                      label: '🎬 Button 8 animation (when active)'
+                      default: none
+                      selector:
+                        select:
+                          mode: dropdown
+                          options:
+                            - label: '❌ Off'
+                              value: none
+                            - label: '🌟 Glow (pulsing)'
+                              value: glow
+                            - label: '🌈 RGB strip'
+                              value: rgb_strip
+                            - label: '✨ Glass shimmer'
+                              value: shimmer
+                            - label: '🚨 Security scan'
+                              value: security_scan
+                            - label: '📡 Radar ping'
+                              value: radar
+                            - label: '❤️ Heartbeat'
+                              value: heartbeat
+                            - label: '⚠️ System error (flicker)'
+                              value: flicker
+                            - label: '⚙️ Spin (rotate)'
+                              value: spin
+                            - label: '🛎️ Alarm (flashing red)'
+                              value: alarm
+            - type: expandable
+              title: Button 9
+              schema:
+                - name: b9_entity
+                  label: 'Entity'
+                  selector:
+                    entity: {}
+                - name: b9_attribute
+                  label: 'Attribute (optional)'
+                  selector:
+                    text: {}
+                - name: use_custom_b9_color
+                  label: '🎨 Use custom color when active?'
+                  default: false
+                  selector:
+                    boolean: {}
+                - name: b9_color
+                  label: 'Color when active'
+                  selector:
+                    color_rgb: {}
+                - name: b9_media
+                  label: '🖼️ Choose image (folder "www", has priority over the path)'
+                  selector:
+                    media:
+                      accept:
+                        - image/*
+                - name: b9_media_off
+                  label: '🗑️ Don''t use the chosen image'
+                  default: false
+                  selector:
+                    boolean: {}
+                - name: b9_image
+                  label: 'Custom image (path)'
+                  selector:
+                    text: {}
+                - name: b9_hide_icon
+                  label: 'Hide normal icon?'
+                  default: true
+                  selector:
+                    boolean: {}
+                - name: b9_hide_text
+                  label: 'Hide label?'
+                  default: false
+                  selector:
+                    boolean: {}
+                - type: expandable
+                  title: '🎬 Button 9 animations'
+                  schema:
+                    - name: b9_anim
+                      label: '🎬 Button 9 animation (when active)'
+                      default: none
+                      selector:
+                        select:
+                          mode: dropdown
+                          options:
+                            - label: '❌ Off'
+                              value: none
+                            - label: '🌟 Glow (pulsing)'
+                              value: glow
+                            - label: '🌈 RGB strip'
+                              value: rgb_strip
+                            - label: '✨ Glass shimmer'
+                              value: shimmer
+                            - label: '🚨 Security scan'
+                              value: security_scan
+                            - label: '📡 Radar ping'
+                              value: radar
+                            - label: '❤️ Heartbeat'
+                              value: heartbeat
+                            - label: '⚠️ System error (flicker)'
+                              value: flicker
+                            - label: '⚙️ Spin (rotate)'
+                              value: spin
+                            - label: '🛎️ Alarm (flashing red)'
+                              value: alarm
+            - type: expandable
+              title: Button 10
+              schema:
+                - name: b10_entity
+                  label: 'Entity'
+                  selector:
+                    entity: {}
+                - name: b10_attribute
+                  label: 'Attribute (optional)'
+                  selector:
+                    text: {}
+                - name: use_custom_b10_color
+                  label: '🎨 Use custom color when active?'
+                  default: false
+                  selector:
+                    boolean: {}
+                - name: b10_color
+                  label: 'Color when active'
+                  selector:
+                    color_rgb: {}
+                - name: b10_media
+                  label: '🖼️ Choose image (folder "www", has priority over the path)'
+                  selector:
+                    media:
+                      accept:
+                        - image/*
+                - name: b10_media_off
+                  label: '🗑️ Don''t use the chosen image'
+                  default: false
+                  selector:
+                    boolean: {}
+                - name: b10_image
+                  label: 'Custom image (path)'
+                  selector:
+                    text: {}
+                - name: b10_hide_icon
+                  label: 'Hide normal icon?'
+                  default: true
+                  selector:
+                    boolean: {}
+                - name: b10_hide_text
+                  label: 'Hide label?'
+                  default: false
+                  selector:
+                    boolean: {}
+                - type: expandable
+                  title: '🎬 Button 10 animations'
+                  schema:
+                    - name: b10_anim
+                      label: '🎬 Button 10 animation (when active)'
+                      default: none
+                      selector:
+                        select:
+                          mode: dropdown
+                          options:
+                            - label: '❌ Off'
+                              value: none
+                            - label: '🌟 Glow (pulsing)'
+                              value: glow
+                            - label: '🌈 RGB strip'
+                              value: rgb_strip
+                            - label: '✨ Glass shimmer'
+                              value: shimmer
+                            - label: '🚨 Security scan'
+                              value: security_scan
+                            - label: '📡 Radar ping'
+                              value: radar
+                            - label: '❤️ Heartbeat'
+                              value: heartbeat
+                            - label: '⚠️ System error (flicker)'
+                              value: flicker
+                            - label: '⚙️ Spin (rotate)'
+                              value: spin
+                            - label: '🛎️ Alarm (flashing red)'
+                              value: alarm
+            - type: expandable
+              title: Button 11
+              schema:
+                - name: b11_entity
+                  label: 'Entity'
+                  selector:
+                    entity: {}
+                - name: b11_attribute
+                  label: 'Attribute (optional)'
+                  selector:
+                    text: {}
+                - name: use_custom_b11_color
+                  label: '🎨 Use custom color when active?'
+                  default: false
+                  selector:
+                    boolean: {}
+                - name: b11_color
+                  label: 'Color when active'
+                  selector:
+                    color_rgb: {}
+                - name: b11_media
+                  label: '🖼️ Choose image (folder "www", has priority over the path)'
+                  selector:
+                    media:
+                      accept:
+                        - image/*
+                - name: b11_media_off
+                  label: '🗑️ Don''t use the chosen image'
+                  default: false
+                  selector:
+                    boolean: {}
+                - name: b11_image
+                  label: 'Custom image (path)'
+                  selector:
+                    text: {}
+                - name: b11_hide_icon
+                  label: 'Hide normal icon?'
+                  default: true
+                  selector:
+                    boolean: {}
+                - name: b11_hide_text
+                  label: 'Hide label?'
+                  default: false
+                  selector:
+                    boolean: {}
+                - type: expandable
+                  title: '🎬 Button 11 animations'
+                  schema:
+                    - name: b11_anim
+                      label: '🎬 Button 11 animation (when active)'
+                      default: none
+                      selector:
+                        select:
+                          mode: dropdown
+                          options:
+                            - label: '❌ Off'
+                              value: none
+                            - label: '🌟 Glow (pulsing)'
+                              value: glow
+                            - label: '🌈 RGB strip'
+                              value: rgb_strip
+                            - label: '✨ Glass shimmer'
+                              value: shimmer
+                            - label: '🚨 Security scan'
+                              value: security_scan
+                            - label: '📡 Radar ping'
+                              value: radar
+                            - label: '❤️ Heartbeat'
+                              value: heartbeat
+                            - label: '⚠️ System error (flicker)'
+                              value: flicker
+                            - label: '⚙️ Spin (rotate)'
+                              value: spin
+                            - label: '🛎️ Alarm (flashing red)'
+                              value: alarm
+            - type: expandable
+              title: Button 12
+              schema:
+                - name: b12_entity
+                  label: 'Entity'
+                  selector:
+                    entity: {}
+                - name: b12_attribute
+                  label: 'Attribute (optional)'
+                  selector:
+                    text: {}
+                - name: use_custom_b12_color
+                  label: '🎨 Use custom color when active?'
+                  default: false
+                  selector:
+                    boolean: {}
+                - name: b12_color
+                  label: 'Color when active'
+                  selector:
+                    color_rgb: {}
+                - name: b12_media
+                  label: '🖼️ Choose image (folder "www", has priority over the path)'
+                  selector:
+                    media:
+                      accept:
+                        - image/*
+                - name: b12_media_off
+                  label: '🗑️ Don''t use the chosen image'
+                  default: false
+                  selector:
+                    boolean: {}
+                - name: b12_image
+                  label: 'Custom image (path)'
+                  selector:
+                    text: {}
+                - name: b12_hide_icon
+                  label: 'Hide normal icon?'
+                  default: true
+                  selector:
+                    boolean: {}
+                - name: b12_hide_text
+                  label: 'Hide label?'
+                  default: false
+                  selector:
+                    boolean: {}
+                - type: expandable
+                  title: '🎬 Button 12 animations'
+                  schema:
+                    - name: b12_anim
+                      label: '🎬 Button 12 animation (when active)'
+                      default: none
+                      selector:
+                        select:
+                          mode: dropdown
+                          options:
+                            - label: '❌ Off'
+                              value: none
+                            - label: '🌟 Glow (pulsing)'
+                              value: glow
+                            - label: '🌈 RGB strip'
+                              value: rgb_strip
+                            - label: '✨ Glass shimmer'
+                              value: shimmer
+                            - label: '🚨 Security scan'
+                              value: security_scan
+                            - label: '📡 Radar ping'
+                              value: radar
+                            - label: '❤️ Heartbeat'
+                              value: heartbeat
+                            - label: '⚠️ System error (flicker)'
+                              value: flicker
+                            - label: '⚙️ Spin (rotate)'
+                              value: spin
+                            - label: '🛎️ Alarm (flashing red)'
+                              value: alarm
+    - type: expandable
+      name: dynamic_color
+      title: '🚦 Dynamic sensor color scales (max. 3 per card)'
+      icon: mdi:palette-advanced
+      expanded: false
+      schema:
+        - name: dc_enable
+          label: 'Enable color scale 1?'
+          selector:
+            boolean: {}
+        - name: dc_button
+          label: 'Which sub-button? (1 to 12)'
+          default: 1
+          selector:
+            number:
+              min: 1
+              max: 12
+              step: 1
+        - name: dc_entity
+          label: 'Sensor entity (e.g. temperature)'
+          selector:
+            entity: {}
+        - name: dc_attribute
+          label: 'Attribute (optional, e.g. volume_level)'
+          selector:
+            text: {}
+        - name: dc_min_val
+          label: 'Lower limit (e.g. 22)'
+          default: 22
+          selector:
+            number:
+              step: 0.1
+        - name: dc_min_color
+          label: 'Color at lower limit'
+          default:
+            - 0
+            - 0
+            - 255
+          selector:
+            color_rgb: {}
+        - name: dc_max_val
+          label: 'Upper limit (e.g. 27)'
+          default: 27
+          selector:
+            number:
+              step: 0.1
+        - name: dc_max_color
+          label: 'Color at upper limit'
+          default:
+            - 255
+            - 0
+            - 0
+          selector:
+            color_rgb: {}
+        - type: expandable
+          name: dynamic_color_2
+          title: 'Add sensor color scale 2'
+          icon: mdi:palette-plus
+          expanded: false
+          schema:
+            - name: dc2_enable
+              label: 'Enable color scale 2?'
+              selector:
+                boolean: {}
+            - name: dc2_button
+              label: 'Which sub-button? (1 to 12)'
+              default: 2
+              selector:
+                number:
+                  min: 1
+                  max: 12
+                  step: 1
+            - name: dc2_entity
+              label: 'Sensor entity (e.g. brightness)'
+              selector:
+                entity: {}
+            - name: dc2_attribute
+              label: 'Attribute (optional, e.g. volume_level)'
+              selector:
+                text: {}
+            - name: dc2_min_val
+              label: 'Lower limit'
+              default: 0
+              selector:
+                number:
+                  step: 0.1
+            - name: dc2_min_color
+              label: 'Color at lower limit'
+              default:
+                - 50
+                - 50
+                - 50
+              selector:
+                color_rgb: {}
+            - name: dc2_max_val
+              label: 'Upper limit'
+              default: 1000
+              selector:
+                number:
+                  step: 0.1
+            - name: dc2_max_color
+              label: 'Color at upper limit'
+              default:
+                - 255
+                - 200
+                - 0
+              selector:
+                color_rgb: {}
+            - type: expandable
+              name: dynamic_color_3
+              title: 'Add sensor color scale 3'
+              icon: mdi:palette-plus
+              expanded: false
+              schema:
+                - name: dc3_enable
+                  label: 'Enable color scale 3?'
+                  selector:
+                    boolean: {}
+                - name: dc3_button
+                  label: 'Which sub-button? (1 to 12)'
+                  default: 3
+                  selector:
+                    number:
+                      min: 1
+                      max: 12
+                      step: 1
+                - name: dc3_entity
+                  label: 'Sensor entity'
+                  selector:
+                    entity: {}
+                - name: dc3_attribute
+                  label: 'Attribute (optional, e.g. volume_level)'
+                  selector:
+                    text: {}
+                - name: dc3_min_val
+                  label: 'Lower limit'
+                  default: 0
+                  selector:
+                    number:
+                      step: 0.1
+                - name: dc3_min_color
+                  label: 'Color at lower limit'
+                  default:
+                    - 50
+                    - 50
+                    - 50
+                  selector:
+                    color_rgb: {}
+                - name: dc3_max_val
+                  label: 'Upper limit'
+                  default: 100
+                  selector:
+                    number:
+                      step: 0.1
+                - name: dc3_max_color
+                  label: 'Color at upper limit'
+                  default:
+                    - 0
+                    - 255
+                    - 0
+                  selector:
+                    color_rgb: {}
+    - type: expandable
+      name: animations
+      title: '🎬 Special effects (animations)'
+      icon: mdi:movie-open-play
+      schema:
+        - name: anim_only_on
+          label: '🚦 Only animate when the main entity is ''ON''?'
+          default: true
+          selector:
+            boolean: {}
+        - type: expandable
+          title: '🃏 Card effects (background & border)'
+          icon: mdi:card-outline
+          expanded: false
+          schema:
+            - name: anim_card
+              label: 'Choose card animation'
+              default: none
+              selector:
+                select:
+                  mode: dropdown
+                  options:
+                    - label: '❌ Off'
+                      value: none
+                    - label: '🌟 Pulsing border (glow)'
+                      value: glow
+                    - label: '🌊 Morphing (wavy background)'
+                      value: morphing
+                    - label: '🌈 RGB gamer strip (color cycle)'
+                      value: rgb_strip
+                    - label: '✨ Premium glass shimmer'
+                      value: shimmer
+                    - label: '🚨 Security scan (laser beam)'
+                      value: security_scan
+                    - label: '🛎️ Alarm (flashing red)'
+                      value: alarm
+            - type: expandable
+              title: '🌟 Glow settings'
+              schema:
+                - name: glow_speed
+                  label: 'Speed (sec)'
+                  default: 2
+                  selector:
+                    number:
+                      min: 0.5
+                      max: 10
+                      step: 0.5
+                      unit_of_measurement: s
+                - name: glow_intensity
+                  label: 'Intensity (blur)'
+                  default: 5
+                  selector:
+                    number:
+                      min: 1
+                      max: 10
+                      step: 1
+                - name: glow_size
+                  label: 'Size (spread)'
+                  default: 5
+                  selector:
+                    number:
+                      min: 1
+                      max: 10
+                      step: 1
+                - name: glow_use_custom_color
+                  label: '🎨 Use custom color?'
+                  default: false
+                  selector:
+                    boolean: {}
+                - name: glow_color
+                  label: 'Custom color (optional)'
+                  selector:
+                    color_rgb: {}
+            - type: expandable
+              title: '🌊 Morphing settings'
+              expanded: false
+              schema:
+                - name: morph_speed
+                  label: 'Speed (sec)'
+                  default: 4
+                  selector:
+                    number:
+                      min: 1
+                      max: 20
+                      step: 0.5
+                      unit_of_measurement: s
+                - name: morph_sync
+                  label: 'Sync cards?'
+                  default: true
+                  selector:
+                    boolean: {}
+            - type: expandable
+              title: '🌈 RGB strip settings'
+              expanded: false
+              schema:
+                - name: rgb_speed
+                  label: 'Speed (sec)'
+                  default: 15
+                  selector:
+                    number:
+                      min: 1
+                      max: 40
+                      step: 0.5
+                      unit_of_measurement: s
+                - name: rgb_angle
+                  label: 'Direction (angle 0-360°)'
+                  default: 90
+                  selector:
+                    number:
+                      min: 0
+                      max: 360
+                      step: 1
+                      unit_of_measurement: °
+                - name: rgb_opacity
+                  label: 'Opacity'
+                  default: 1
+                  selector:
+                    number:
+                      min: 0.1
+                      max: 1
+                      step: 0.05
+                - name: rgb_sync
+                  label: 'Sync cards?'
+                  default: true
+                  selector:
+                    boolean: {}
+            - type: expandable
+              title: '✨ Glass shimmer settings'
+              expanded: false
+              schema:
+                - name: shimmer_speed
+                  label: 'Movement duration (speed in sec)'
+                  default: 1.5
+                  selector:
+                    number:
+                      min: 0.5
+                      max: 10
+                      step: 0.5
+                      unit_of_measurement: s
+                - name: shimmer_pause
+                  label: 'Pause between effects'
+                  default: 2
+                  selector:
+                    number:
+                      min: 0
+                      max: 20
+                      step: 0.5
+                - name: shimmer_size
+                  label: 'Size (width of the shimmer)'
+                  default: 5
+                  selector:
+                    number:
+                      min: 1
+                      max: 10
+                      step: 1
+                - name: shimmer_use_custom_color
+                  label: '🎨 Force custom color?'
+                  default: false
+                  selector:
+                    boolean: {}
+                - name: shimmer_color
+                  label: 'Custom color (optional)'
+                  selector:
+                    color_rgb: {}
+                - name: shimmer_sync
+                  label: 'Sync cards?'
+                  default: true
+                  selector:
+                    boolean: {}
+            - type: expandable
+              title: '🚨 Security scan settings'
+              expanded: false
+              schema:
+                - name: scan_mode
+                  label: '↔️ Scanner behavior'
+                  default: outside
+                  selector:
+                    select:
+                      options:
+                        - label: '🛸 Outside to outside'
+                          value: outside
+                        - label: '🔲 Edge to edge (inside)'
+                          value: inside
+                - name: scan_speed
+                  label: 'Speed (sec)'
+                  default: 2.5
+                  selector:
+                    number:
+                      min: 0.5
+                      max: 10
+                      step: 0.5
+                      unit_of_measurement: s
+                - name: scan_size
+                  label: 'Laser width'
+                  default: 5
+                  selector:
+                    number:
+                      min: 1
+                      max: 20
+                      step: 1
+                - name: scan_blur
+                  label: 'Blur (outer glow)'
+                  default: 10
+                  selector:
+                    number:
+                      min: 0
+                      max: 30
+                      step: 1
+                - name: scan_opac
+                  label: 'Opacity'
+                  default: 0.6
+                  selector:
+                    number:
+                      min: 0.1
+                      max: 1
+                      step: 0.1
+                - name: scan_use_custom_color
+                  label: '🎨 Force custom color?'
+                  default: false
+                  selector:
+                    boolean: {}
+                - name: scan_color
+                  label: 'Custom color (optional)'
+                  selector:
+                    color_rgb: {}
+                - name: scan_sync
+                  label: 'Sync cards?'
+                  default: true
+                  selector:
+                    boolean: {}
+        - type: expandable
+          title: '🎯 Icon effects'
+          icon: mdi:star-four-points-outline
+          expanded: false
+          schema:
+            - name: anim_icon
+              label: 'Choose icon animation'
+              default: none
+              selector:
+                select:
+                  mode: dropdown
+                  options:
+                    - label: '❌ Off'
+                      value: none
+                    - label: '📡 Radar ping'
+                      value: radar
+                    - label: '❤️ Heartbeat'
+                      value: heartbeat
+                    - label: '⚠️ System error / flicker (icon + title)'
+                      value: flicker
+                    - label: ⚙️ Spin
+                      value: spin
+                    - label: '🛎️ Alarm (flashing red)'
+                      value: alarm
+            - type: expandable
+              title: '📡 Radar ping settings'
+              expanded: false
+              schema:
+                - name: radar_speed
+                  label: 'Speed (sec)'
+                  default: 2
+                  selector:
+                    number:
+                      min: 0.5
+                      max: 10
+                      step: 0.5
+                      unit_of_measurement: s
+                - name: radar_size
+                  label: 'Size (wave spread)'
+                  default: 5
+                  selector:
+                    number:
+                      min: 1
+                      max: 10
+                      step: 1
+                - name: radar_intensity
+                  label: 'Intensity (visibility)'
+                  default: 5
+                  selector:
+                    number:
+                      min: 1
+                      max: 10
+                      step: 1
+                - name: radar_use_custom_color
+                  label: '🎨 Use custom color?'
+                  default: false
+                  selector:
+                    boolean: {}
+                - name: radar_color
+                  label: 'Custom color (optional)'
+                  selector:
+                    color_rgb: {}
+                - name: radar_sync
+                  label: 'Sync cards?'
+                  default: true
+                  selector:
+                    boolean: {}
+            - type: expandable
+              title: '❤️ Heartbeat settings'
+              expanded: false
+              schema:
+                - name: hb_speed
+                  label: 'Speed (sec)'
+                  default: 2
+                  selector:
+                    number:
+                      min: 0.5
+                      max: 5
+                      step: 0.5
+                      unit_of_measurement: s
+                - name: hb_use_custom_color
+                  label: '🎨 Use custom color?'
+                  default: false
+                  selector:
+                    boolean: {}
+                - name: hb_color
+                  label: 'Custom color (optional)'
+                  selector:
+                    color_rgb: {}
+                - name: hb_sync
+                  label: 'Sync cards?'
+                  default: true
+                  selector:
+                    boolean: {}
+            - type: expandable
+              title: '⚠️ System error (flicker) settings'
+              expanded: false
+              schema:
+                - name: flicker_speed
+                  label: 'Speed (sec)'
+                  default: 2
+                  selector:
+                    number:
+                      min: 0.5
+                      max: 5
+                      step: 0.5
+                      unit_of_measurement: s
+                - name: flicker_use_custom_color
+                  label: '🎨 Use custom color?'
+                  default: false
+                  selector:
+                    boolean: {}
+                - name: flicker_color
+                  label: 'Custom color (optional)'
+                  selector:
+                    color_rgb: {}
+                - name: flicker_sync
+                  label: 'Sync cards?'
+                  default: true
+                  selector:
+                    boolean: {}
+            - type: expandable
+              title: '⚙️ Spin settings'
+              expanded: false
+              schema:
+                - name: spin_speed
+                  label: 'Speed (sec)'
+                  default: 4
+                  selector:
+                    number:
+                      min: 0.5
+                      max: 10
+                      step: 0.5
+                      unit_of_measurement: s
+                - name: spin_dir
+                  label: 'Direction of rotation'
+                  default: right
+                  selector:
+                    select:
+                      options:
+                        - label: 'Clockwise ↻'
+                          value: right
+                        - label: 'Counter-clockwise ↺'
+                          value: left
+                - name: spin_sync
+                  label: 'Sync cards?'
+                  default: true
+                  selector:
+                    boolean: {}
+        - type: expandable
+          title: '🛎️ Alarm settings (card and icon)'
+          expanded: false
+          schema:
+            - name: alarm_entity
+              label: 'Alarm only while this entity is on (optional, e.g. a binary sensor; empty = like ''Only animate when ...'' above)'
+              selector:
+                entity: {}
+            - name: alarm_speed
+              label: 'Blink speed (sec)'
+              default: 1
+              selector:
+                number:
+                  min: 0.2
+                  max: 5
+                  step: 0.1
+                  unit_of_measurement: s
+            - name: alarm_opacity
+              label: 'Red opacity'
+              default: 0.85
+              selector:
+                number:
+                  min: 0.1
+                  max: 1
+                  step: 0.05
