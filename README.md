@@ -1,6 +1,6 @@
 # The God Mode for Bubble Card
 
-*[Englische Version](README.md)*
+*[Deutsche Version](README_de.md)*
 
 **One module to style your whole [Bubble Card](https://github.com/Clooos/Bubble-Card) – more than 200 settings, all in the visual editor, no CSS, no YAML.**
 
