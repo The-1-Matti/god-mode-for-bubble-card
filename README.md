@@ -1,12 +1,14 @@
 # The God Mode for Bubble Card
 
-*[Deutsche Version](README_de.md)*
+*[Englische Version](README.md)*
 
 **One module to style your whole [Bubble Card](https://github.com/Clooos/Bubble-Card) – more than 200 settings, all in the visual editor, no CSS, no YAML.**
 
 Pick one color and get a complete, matching card. Put your own photo behind it – picked with a click. Let a sub-button turn red when a sensor value is too high. Make the whole card flash when a leak sensor triggers. And when one card looks perfect, make it your **Home Style Master** – every other card follows.
 
 ![Cards styled with The God Mode](screenshot_cards.png)
+
+> 💬 **Questions, ideas, feedback?** Join the discussion in the Bubble Card Module Store: [The God Mode for Bubble Card – #2754](https://github.com/Clooos/Bubble-Card/discussions/2754)
 
 ---
 
@@ -32,6 +34,8 @@ Three things I missed in every other module I tried – so I built them in from 
 
 ### 1. A menu that stays clear – even with 200+ options
 Everything is sorted into **sections, sub-sections and expandable groups**. You only open what you need: a quick color change happens in the first section, the fine-tuning waits one level deeper. See the [menu structure](#menu-structure) below.
+
+![Before and after](2_before_after.png)
 
 ### 2. Every option can be switched off again – no YAML editing
 With most modules, once you have tried a setting you can change it, but never really remove it – you have to delete lines in the YAML code. Not here: **every custom color, every image and every effect has its own on/off switch.** Switch it off and the option is completely gone, the card looks exactly as before. Try anything – nothing sticks.
@@ -59,7 +63,7 @@ Card backgrounds and sub-button images are chosen in the **Home Assistant media 
 
 You need **Bubble Card** and the **Bubble Card Tools** integration (for the module editor).
 
-> ℹ️ The module is too big for the Module Store's one-click install (GitHub posts are limited to 65,536 characters, the module has about 130,000). It is listed in the Store, but installed with *"Manual install"* – it takes one minute:
+> ℹ️ You find the module in the Bubble Card Module Store ([post #2754](https://github.com/Clooos/Bubble-Card/discussions/2754)). It is too big for the Store's one-click install (GitHub posts are limited to 65,536 characters, the module has about 130,000). It is listed in the Store, but installed with *"Manual install"* – it takes one minute:
 
 1. Open [`god_mode.yaml`](god_mode.yaml) here on GitHub and copy the whole content (button *"Copy raw file"* at the top right of the file).
 2. In Home Assistant open any Bubble Card in the card editor → **Modules** → **Import from YAML**, paste it and click **Import Module**.
@@ -83,6 +87,8 @@ You need **Bubble Card** and the **Bubble Card Tools** integration (for the modu
 ---
 
 ## Menu structure
+
+![Menu structure of The God Mode](0_menu_structure.png)
 
 ```
 The God Mode for Bubble Card

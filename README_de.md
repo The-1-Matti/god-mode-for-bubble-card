@@ -1,12 +1,14 @@
 # The God Mode for Bubble Card (Deutsch)
 
-*[English version](README.md)*
+*[Deutsche version](README_de.md)*
 
 **Ein Modul, um deine ganze [Bubble Card](https://github.com/Clooos/Bubble-Card) zu gestalten – über 200 Einstellungen, alles im grafischen Editor, ohne CSS, ohne YAML.**
 
 Eine Farbe wählen und eine komplette, stimmige Karte bekommen. Ein eigenes Foto dahinterlegen – per Klick ausgewählt. Einen Sub-Button rot färben, wenn ein Sensorwert zu hoch ist. Die ganze Karte blinken lassen, wenn ein Wassermelder auslöst. Und wenn eine Karte perfekt aussieht, wird sie dein **Home Style Master** – alle anderen Karten ziehen mit.
 
 ![Mit The God Mode gestaltete Karten](screenshot_cards.png)
+
+> 💬 **Fragen, Ideen, Rückmeldungen?** Schreib mir im Modul-Store von Bubble Card: [The God Mode for Bubble Card – #2754](https://github.com/Clooos/Bubble-Card/discussions/2754)
 
 ---
 
@@ -32,6 +34,8 @@ Drei Dinge haben mir bei jedem anderen Modul gefehlt, das ich ausprobiert habe �
 
 ### 1. Ein Menü, das übersichtlich bleibt – auch mit über 200 Optionen
 Alles ist in **Bereiche, Unterbereiche und aufklappbare Gruppen** sortiert. Du öffnest nur, was du brauchst: Eine schnelle Farbänderung passiert im ersten Bereich, der Feinschliff wartet eine Ebene tiefer. Siehe [Menü-Aufbau](#menü-aufbau).
+
+![Vorher und nachher](2_before_after.png)
 
 ### 2. Jede Option lässt sich wieder abschalten – ohne YAML
 Bei den meisten Modulen kann man eine ausprobierte Einstellung zwar ändern, aber nie wirklich entfernen – dafür muss man Zeilen im YAML-Code löschen. Nicht hier: **Jede eigene Farbe, jedes Bild und jeder Effekt hat einen eigenen An/Aus-Schalter.** Ausschalten, und die Option ist komplett weg, die Karte sieht aus wie vorher. Probier alles aus – nichts bleibt hängen.
@@ -59,7 +63,7 @@ Kartenhintergründe und Bilder für Sub-Buttons wählst du in der **Medienauswah
 
 Du brauchst **Bubble Card** und die Integration **Bubble Card Tools** (für den Modul-Editor).
 
-> ℹ️ Das Modul ist zu groß für die Ein-Klick-Installation im Modul-Store (GitHub-Beiträge sind auf 65.536 Zeichen begrenzt, das Modul hat etwa 130.000). Es steht im Store, wird aber mit *„Manual install“* eingebaut – das dauert eine Minute:
+> ℹ️ Du findest das Modul im Modul-Store von Bubble Card ([Beitrag #2754](https://github.com/Clooos/Bubble-Card/discussions/2754)). Es ist zu groß für die Ein-Klick-Installation im Store (GitHub-Beiträge sind auf 65.536 Zeichen begrenzt, das Modul hat etwa 130.000). Es steht im Store, wird aber mit *„Manual install“* eingebaut – das dauert eine Minute:
 
 1. [`god_mode.yaml`](god_mode.yaml) hier auf GitHub öffnen und den ganzen Inhalt kopieren (Knopf *„Copy raw file“* oben rechts in der Datei).
 2. In Home Assistant eine beliebige Bubble Card im Karten-Editor öffnen → **Modules** → **Import from YAML**, einfügen, **Import Module** klicken.
@@ -85,6 +89,8 @@ Du brauchst **Bubble Card** und die Integration **Bubble Card Tools** (für den 
 ---
 
 ## Menü-Aufbau
+
+![Menü-Aufbau von The God Mode](0_menu_structure.png)
 
 ```
 The God Mode for Bubble Card
