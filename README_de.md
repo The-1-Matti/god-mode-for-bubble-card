@@ -55,6 +55,7 @@ Kartenhintergründe und Bilder für Sub-Buttons wählst du in der **Medienauswah
 | 💎 **Glas-Looks** | Frostiges Glas (3 Stärken), flüssiges Glas und Neumorph – für die ganze Karte oder getrennt für Karte, Icon und Sub-Buttons. |
 | 🔘 **12 Sub-Buttons** | Jeder mit eigener Farbe im aktiven Zustand, eigenem Bild statt Icon und 10 Animationen. |
 | 🚦 **Live-Farbskalen** | Bis zu 3 Sensoren pro Karte färben einen Sub-Button zwischen zwei Grenzen – z. B. 18 °C blau, 26 °C rot. |
+| 🔤 **38 Schriften + jede Google-Schrift** | Aus 38 handverlesenen Schriften wählen oder den Namen einer der über 1.900 Google-Schriften eintippen. Wird automatisch geladen, nur was du benutzt. Eine zweite Schrift für Status & Knöpfe ist möglich. |
 | 🎬 **Effekte** | Pulsierender Rahmen, wabernder Hintergrund, RGB-Streifen, Glas-Schimmer, Security Scan, Radar, Herzschlag, Flackern, Drehen – und ein **Alarm**, der rot blinkt, solange eine Entität deiner Wahl an ist. |
 
 ---
@@ -173,7 +174,7 @@ Feinschliff für alles – mit oder ohne Theme.
 
 **📐 1. Abstände, Form & Deckkraft** – Ecken-Radius, Hintergrund-Unschärfe, Deckkraft Farbe 1 / Farbe 2 / Schieberegler, Abstand über / zwischen / unter den unteren Button-Reihen, Höhe der Sub-Buttons (nur untere Reihen oder alle).
 
-**🔤 2. Text & Beschriftung** – Schriftart (Standard, Satisfy, Audiowide, Orbitron, Share Tech Mono – **werden automatisch geladen, nichts zu installieren**), nur Titel oder alles, kursiv, fett, **hoher Kontrast** (schwarze Umrandung – lesbar auf Fotos), Leuchteffekt (nicht zusammen mit hohem Kontrast), Größen für Titel, Untertitel und Sub-Buttons, eigene Textfarbe.
+**🔤 2. Text & Beschriftung** – **38 Schriften** in 6 Stilen (Schreibschrift, Technik, Modern, Retro, Klassisch, Besonders) **oder jede Google-Schrift per Name** (z. B. *Redaction 35*), automatisch geladen – nichts zu installieren; optional **zweite Schrift für Status & Knöpfe** (gleicher Aufbau: Schriftgruppe → Schrift), Schalter „Schrift 1 nur für den Titel“, kursiv, fett, **hoher Kontrast** (schwarze Umrandung – lesbar auf Fotos), Leuchteffekt (nicht zusammen mit hohem Kontrast), Größen für Titel, Untertitel und Sub-Buttons, eigene Textfarbe.
 
 **🌓 3. Licht, Schatten & Verlauf** – Stil für alle Elemente oder getrennt für Karte, Icon und Sub-Buttons (frostiges Glas, flüssiges Glas, Soft-Grip, aus), Größe und Helligkeit von Licht/Schatten, eigene Lichtfarbe, Farbverlauf (linear/radial, Drehung, Position, Anteil Farbe 1 und 2, umkehren).
 
@@ -245,7 +246,7 @@ Jeder Effekt hat eigene Einstellungen: Geschwindigkeit, Größe, Intensität, Fa
 
 **Der Text-Glow erscheint nicht.** Hoher Kontrast ist an – er hat Vorrang vor dem Glow.
 
-**Muss ich die Schriften installieren?** Nein. Das Modul lädt Satisfy, Audiowide, Orbitron und Share Tech Mono automatisch von Google Fonts (Internet nötig). Du möchtest keine Verbindung zu Google? Schalte *„Load fonts automatically“* aus – dann werden nur Schriften verwendet, die auf deinem System installiert sind.
+**Muss ich die Schriften installieren?** Nein. Das Modul lädt jede benutzte Schrift automatisch von Google Fonts (Internet nötig) – die 38 aus der Liste und jede andere Google-Schrift, die du eintippst. Den Namen genau wie auf fonts.google.com schreiben; einfache Fehler bei Groß-/Kleinschreibung werden korrigiert („redaction 35“ → „Redaction 35“). Wird ein Name nicht gefunden, zeigt die Karte „⚠ Schrift nicht gefunden“. Keine Verbindung zu Google gewünscht? *„Load fonts automatically“* ausschalten.
 
 **Wie werde ich eine Einstellung wieder los?** Mit ihrem An/Aus-Schalter (*„Use custom …?“*, *„Don't use the chosen image“*, Effekt *Off*). Kein YAML nötig.
 

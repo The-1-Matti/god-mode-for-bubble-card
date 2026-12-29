@@ -55,6 +55,7 @@ Card backgrounds and sub-button images are chosen in the **Home Assistant media 
 | 💎 **Glass looks** | Frosted glass (3 strengths), liquid glass and neumorph – for the whole card or separately for card, icon and sub-buttons. |
 | 🔘 **12 sub-buttons** | Each with its own color when active, its own image instead of an icon, and 10 animations. |
 | 🚦 **Live color scales** | Up to 3 sensors per card color a sub-button between two limits – e.g. 18 °C blue, 26 °C red. |
+| 🔤 **38 fonts + any Google font** | Pick from 38 hand-picked fonts or type the name of any of the 1,900+ Google fonts. Loaded automatically, only the ones you use. A second font for state & buttons is possible. |
 | 🎬 **Effects** | Pulsing border, morphing background, RGB strip, glass shimmer, security scan, radar ping, heartbeat, flicker, spin – and an **alarm** that flashes red while any entity you choose is on. |
 
 ---
@@ -171,7 +172,7 @@ Fine-tuning for everything – works with or without the theme.
 
 **📐 1. Spacing, shape & opacity** – corner radius, background blur, opacity of color 1 / color 2 / slider, space above / between / below the bottom button rows, sub-button height (bottom rows only or all sub-buttons).
 
-**🔤 2. Text & labels** – font (Default, Satisfy, Audiowide, Orbitron, Share Tech Mono – **loaded automatically, nothing to install**), apply to title only or everything, italic, bold, **high contrast** (black outline – readable on photos), text glow (not together with high contrast), sizes for title, subtitle and sub-buttons, custom text color.
+**🔤 2. Text & labels** – **38 fonts** in 6 styles (script, tech, modern, retro, classic, special) **or any Google font by name** (e.g. *Redaction 35*), loaded automatically – nothing to install; optional **second font for state & buttons** (same layout: font group → font), switch "font 1 for the title only", italic, bold, **high contrast** (black outline – readable on photos), text glow (not together with high contrast), sizes for title, subtitle and sub-buttons, custom text color.
 
 **🌓 3. Light, shadow & gradient** – style for all elements or separately for main card, main icon and sub-buttons (frosted glass, liquid glass, soft grip, off), light/shadow size and brightness, custom light color, gradient (linear/radial, rotation, position, share of color 1 and 2, reverse).
 
@@ -243,7 +244,7 @@ Every effect has its own settings: speed, size, intensity, color, direction and 
 
 **Text glow doesn't show.** High contrast is on – it wins over glow.
 
-**Do I have to install the fonts?** No. The module loads Satisfy, Audiowide, Orbitron and Share Tech Mono automatically from Google Fonts (internet needed). Prefer not to contact Google? Switch off *"Load fonts automatically"* – then only fonts installed on your system are used.
+**Do I have to install the fonts?** No. The module loads every font you use automatically from Google Fonts (internet needed) – the 38 in the list and any other Google font you type in. Type the name exactly as on fonts.google.com; simple capitalization mistakes are corrected ("redaction 35" → "Redaction 35"). If a name is not found, the card shows "⚠ Font not found". Prefer not to contact Google? Switch off *"Load fonts automatically"*.
 
 **How do I get rid of a setting?** Use its on/off switch (*"Use custom …?"*, *"Don't use the chosen image"*, effect *Off*). No YAML editing needed.
 

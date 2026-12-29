@@ -1,6 +1,6 @@
 god_mode:
   name: The God Mode for Bubble Card
-  version: 4.4.0
+  version: 4.5.0
   creator: The-1-Matti
   supported:
     - button
@@ -261,14 +261,34 @@ god_mode:
             }
 
             // --- 6. TEXT SETTINGS ---
-            let fontFam = ms.font_family !== 'default' && ms.font_family ? ms.font_family : 'inherit';
-            if (fontFam.includes("'ShareTechMono'")) fontFam = fontFam.replace("'ShareTechMono'", "'ShareTechMono', 'Share Tech Mono'");
-            if (fontFam !== 'inherit' && ms.font_load !== false && !document.getElementById('gm-google-fonts')) {
-              const fl = document.createElement('link'); fl.id = 'gm-google-fonts'; fl.rel = 'stylesheet';
-              fl.href = 'https://fonts.googleapis.com/css2?family=Satisfy&family=Audiowide&family=Orbitron:wght@400;700;900&family=Share+Tech+Mono&display=swap';
-              document.head.appendChild(fl);
-            }
-            let fontTargetAll = ms.font_target === 'all';
+            // Schriften: Auswahl oder eigene Google-Schrift; geladen wird nur, was eine Karte wirklich benutzt
+            const GF = window.__godModeFonts || (window.__godModeFonts = {});
+            const gmCss = (v, eigen) => { if (!v || v === 'default' || v === 'same') return ''; if (v === 'custom') { const n = String(eigen || '').replace(/['";{}]/g, '').trim(); return n ? "'" + n + "', sans-serif" : ''; } return String(v).includes("'ShareTechMono'") ? String(v).replace("'ShareTechMono'", "'ShareTechMono', 'Share Tech Mono'") : String(v); };
+            const gmFamilie = (css) => { const m = /'([^']+)'/.exec(css || ''); return m ? (m[1] === 'ShareTechMono' ? 'Share Tech Mono' : m[1]) : ''; };
+            const gmLade = (css) => {
+              const fam = gmFamilie(css); if (!fam || ms.font_load === false) return css;
+              let e = GF[fam];
+              if (!e) {
+                e = GF[fam] = { status: 'pruefe', name: fam };
+                const url = (n) => 'https://fonts.googleapis.com/css2?family=' + encodeURIComponent(n).replace(/%20/g, '+') + ':wght@400;700&display=swap';
+                const titel = fam.replace(/(^|\s)(\S)/g, (a, b, c) => b + c.toUpperCase());
+                const fertig = () => { try { this.hass = hass; } catch (x) {} };
+                const versuch = (n, weiter) => fetch(url(n)).then((r) => {
+                  if (r.ok) { const l = document.createElement('link'); l.rel = 'stylesheet'; l.href = url(n); document.head.appendChild(l); e.status = 'ok'; e.name = n; fertig(); }
+                  else if (weiter) weiter(); else { e.status = 'fehlt'; fertig(); }
+                }).catch(() => { if (weiter) weiter(); else { e.status = navigator.onLine === false ? 'offline' : 'fehlt'; fertig(); } });
+                versuch(fam, titel !== fam ? () => versuch(titel) : null);
+              }
+              if (e.status === 'ok' && e.name !== fam) return css.replace("'" + fam + "'", "'" + e.name + "'");
+              return css;
+            };
+            const gmWahl = (nr) => { const g = ms['f' + nr + '_gruppe']; if (!g || g === 'standard' || g === 'keine') return ''; return g === 'custom' ? gmCss('custom', ms['f' + nr + '_eigen']) : gmCss(ms['f' + nr + '_' + g]); };
+            // ohne Gruppe gelten die alten Felder (Karten von vor 4.5.0)
+            let fontFam = ms.f1_gruppe ? gmWahl(1) : gmCss(ms.font_family, ms.font_custom); fontFam = fontFam ? gmLade(fontFam) : 'inherit';
+            let fontFam2 = ms.f2_gruppe ? gmWahl(2) : gmCss(ms.font_family_2, ms.font_custom_2); fontFam2 = fontFam2 ? gmLade(fontFam2) : '';
+            const gmFehlt = [fontFam, fontFam2].map(gmFamilie).filter((f) => f && GF[f] && GF[f].status === 'fehlt');
+            let fontTargetAll = !(ms.f1_nur_titel !== undefined ? ms.f1_nur_titel === true : ms.font_target === 'default');   // neu: Schalter 'nur Titel', alt: font_target
+            const fontFamRest = fontFam2 || (fontTargetAll ? fontFam : 'inherit');
             let isTextItalic = ms.text_italic === true;
             let isTextBold = ms.text_bold === true;
             let isTextContrast = ms.text_contrast === true;
@@ -338,19 +358,21 @@ god_mode:
                 ${fontFam !== 'inherit' ? 'font-family: ' + fontFam + ' !important;' : ''}
               }
               .bubble-container .bubble-state, .bubble-container .bubble-artist, .bubble-container .bubble-info, .bubble-container ha-marquee {
-                ${fontTargetAll && fontFam !== 'inherit' ? 'font-family: ' + fontFam + ' !important;' : ''}
+                ${fontFamRest !== 'inherit' ? 'font-family: ' + fontFamRest + ' !important;' : ''}
               }
               
               .bubble-container [class*="name"]:not([class*="sub-button"]):not([class*="sub-slider"]), .bubble-container [class*="title"]:not([class*="sub-button"]):not([class*="sub-slider"]), .bubble-container .bubble-media-player-info > *:first-child { font-size: ${fontSzTitle}px !important; }
               .bubble-container [class*="state"]:not([class*="sub-button"]):not([class*="sub-slider"]), .bubble-container [class*="artist"]:not([class*="sub-button"]):not([class*="sub-slider"]), .bubble-container [class*="sub"]:not([class*="sub-button"]):not([class*="sub-slider"]), .bubble-container .bubble-media-player-info > *:nth-child(2) { font-size: ${fontSzSub}px !important; color: rgba(${txtColStr}, 0.75) !important; }
               
               .bubble-sub-button, .bubble-sub-button *, .bubble-sub-button-container * {
-                ${fontTargetAll && fontFam !== 'inherit' ? 'font-family: ' + fontFam + ' !important;' : ''}
+                ${fontFamRest !== 'inherit' ? 'font-family: ' + fontFamRest + ' !important;' : ''}
                 ${isTextItalic ? 'font-style: italic !important;' : 'font-style: normal !important;'}
                 ${isTextBold ? 'font-weight: 900 !important;' : ''}
                 font-size: ${fontSzButtons}px !important; 
               }
-              .bubble-container .bubble-sub-button-icon { color: rgba(${txtColStr}, 0.75) !important; } /* Symbole in Textfarbe, wie bisher gewohnt */
+              .bubble-container .bubble-sub-button-icon { color: rgba(${txtColStr}, 0.75) !important; } /* icons in text color */
+              ${fontFam !== 'inherit' || fontFamRest !== 'inherit' ? `.bubble-sub-button .bubble-sub-button-name-container { overflow: clip !important; overflow-clip-margin: 6px !important; }` : ''} /* decorative fonts (e.g. Satisfy) reach above the line */
+              ${gmFehlt.length ? `.bubble-name::after { content: '  ⚠ Font not found: ${gmFehlt.join(', ')}'; font-family: sans-serif !important; font-size: 11px; color: #ff6b6b; text-shadow: none; }` : ''}
               ${ms.sub_top_space > 0 ? `.bubble-sub-button-bottom-container { padding-top: ${ms.sub_top_space}px !important; box-sizing: border-box !important; }` : ''}
               ${ms.sub_row_gap > 0 ? `.bubble-sub-button-bottom-container.groups-layout-rows { gap: ${ms.sub_row_gap}px !important; }` : ''}
               ${ms.sub_height > 0 ? `${ms.sub_height_target === 'all' ? '.bubble-sub-button' : '.bubble-sub-button-bottom-container .bubble-sub-button'} { --bubble-sub-button-height: ${ms.sub_height}px !important; height: ${ms.sub_height}px !important; min-height: 0 !important; }` : ''}
@@ -948,40 +970,301 @@ god_mode:
           schema:
             - type: constant
               name: font_info_text
-              label: 'ℹ️ The fonts in this list are loaded automatically from Google Fonts (internet needed). Nothing to install.'
-            - name: font_family
-              label: 'Font'
-              default: default
-              selector:
-                select:
-                  mode: dropdown
-                  options:
-                    - label: 'Default'
-                      value: default
-                    - label: Satisfy
-                      value: '''Satisfy'', cursive'
-                    - label: Audiowide
-                      value: '''Audiowide'', sans-serif'
-                    - label: 'Orbitron (techno)'
-                      value: '''Orbitron'', sans-serif'
-                    - label: 'Share Tech Mono (digital)'
-                      value: '''ShareTechMono'', monospace'
+              label: 'ℹ️ First choose the font group, then the font from that group''s list. Or "Your own Google font": type the name exactly as on fonts.google.com. The module loads everything automatically (internet needed).'
+            - type: expandable
+              title: '🅰️ Font 1 (whole card)'
+              expanded: false
+              schema:
+                - name: f1_gruppe
+                  label: 'Font group'
+                  selector:
+                    select:
+                      mode: dropdown
+                      options:
+                        - label: 'Default'
+                          value: 'standard'
+                        - label: 'Script'
+                          value: 's'
+                        - label: 'Tech / digital'
+                          value: 't'
+                        - label: 'Modern & clean'
+                          value: 'm'
+                        - label: 'Playful / retro'
+                          value: 'r'
+                        - label: 'Classic / elegant'
+                          value: 'k'
+                        - label: 'Special'
+                          value: 'b'
+                        - label: '✏️ Your own Google font'
+                          value: 'custom'
+                - name: f1_s
+                  label: 'Script'
+                  selector:
+                    select:
+                      mode: dropdown
+                      options:
+                        - label: 'Satisfy'
+                          value: '''Satisfy'', cursive'
+                        - label: 'Pacifico'
+                          value: '''Pacifico'', cursive'
+                        - label: 'Dancing Script'
+                          value: '''Dancing Script'', cursive'
+                        - label: 'Lobster'
+                          value: '''Lobster'', cursive'
+                        - label: 'Caveat'
+                          value: '''Caveat'', cursive'
+                        - label: 'Kaushan Script'
+                          value: '''Kaushan Script'', cursive'
+                        - label: 'Courgette'
+                          value: '''Courgette'', cursive'
+                - name: f1_t
+                  label: 'Tech / digital'
+                  selector:
+                    select:
+                      mode: dropdown
+                      options:
+                        - label: 'Orbitron'
+                          value: '''Orbitron'', sans-serif'
+                        - label: 'Audiowide'
+                          value: '''Audiowide'', sans-serif'
+                        - label: 'Share Tech Mono'
+                          value: '''ShareTechMono'', monospace'
+                        - label: 'Exo 2'
+                          value: '''Exo 2'', sans-serif'
+                        - label: 'Michroma'
+                          value: '''Michroma'', sans-serif'
+                        - label: 'Oxanium'
+                          value: '''Oxanium'', sans-serif'
+                        - label: 'Chakra Petch'
+                          value: '''Chakra Petch'', sans-serif'
+                - name: f1_m
+                  label: 'Modern & clean'
+                  selector:
+                    select:
+                      mode: dropdown
+                      options:
+                        - label: 'Poppins'
+                          value: '''Poppins'', sans-serif'
+                        - label: 'Montserrat'
+                          value: '''Montserrat'', sans-serif'
+                        - label: 'Quicksand'
+                          value: '''Quicksand'', sans-serif'
+                        - label: 'Nunito'
+                          value: '''Nunito'', sans-serif'
+                        - label: 'Comfortaa'
+                          value: '''Comfortaa'', sans-serif'
+                        - label: 'Josefin Sans'
+                          value: '''Josefin Sans'', sans-serif'
+                        - label: 'Bebas Neue'
+                          value: '''Bebas Neue'', sans-serif'
+                - name: f1_r
+                  label: 'Playful / retro'
+                  selector:
+                    select:
+                      mode: dropdown
+                      options:
+                        - label: 'Bungee'
+                          value: '''Bungee'', sans-serif'
+                        - label: 'Righteous'
+                          value: '''Righteous'', sans-serif'
+                        - label: 'Press Start 2P'
+                          value: '''Press Start 2P'', monospace'
+                        - label: 'Monoton'
+                          value: '''Monoton'', sans-serif'
+                        - label: 'Fredoka'
+                          value: '''Fredoka'', sans-serif'
+                        - label: 'Bangers'
+                          value: '''Bangers'', sans-serif'
+                        - label: 'Permanent Marker'
+                          value: '''Permanent Marker'', cursive'
+                        - label: 'Luckiest Guy'
+                          value: '''Luckiest Guy'', sans-serif'
+                - name: f1_k
+                  label: 'Classic / elegant'
+                  selector:
+                    select:
+                      mode: dropdown
+                      options:
+                        - label: 'Playfair Display'
+                          value: '''Playfair Display'', serif'
+                        - label: 'Cinzel'
+                          value: '''Cinzel'', serif'
+                        - label: 'Merriweather'
+                          value: '''Merriweather'', serif'
+                        - label: 'Cormorant Garamond'
+                          value: '''Cormorant Garamond'', serif'
+                        - label: 'Abril Fatface'
+                          value: '''Abril Fatface'', serif'
+                - name: f1_b
+                  label: 'Special'
+                  selector:
+                    select:
+                      mode: dropdown
+                      options:
+                        - label: 'Redaction 35'
+                          value: '''Redaction 35'', serif'
+                        - label: 'Creepster'
+                          value: '''Creepster'', cursive'
+                        - label: 'Nosifer'
+                          value: '''Nosifer'', cursive'
+                        - label: 'Fascinate'
+                          value: '''Fascinate'', cursive'
+                - name: f1_eigen
+                  label: 'Your own Google font (name as on fonts.google.com, e.g. Redaction 35)'
+                  selector:
+                    text: {}
+                - name: f1_nur_titel
+                  label: 'Font 1 for the title only'
+                  default: false
+                  selector:
+                    boolean: {}
+            - type: expandable
+              title: '🅱️ Font 2 (optional, for state & buttons)'
+              expanded: false
+              schema:
+                - name: f2_gruppe
+                  label: 'Font group'
+                  selector:
+                    select:
+                      mode: dropdown
+                      options:
+                        - label: 'None (same as font 1)'
+                          value: 'keine'
+                        - label: 'Script'
+                          value: 's'
+                        - label: 'Tech / digital'
+                          value: 't'
+                        - label: 'Modern & clean'
+                          value: 'm'
+                        - label: 'Playful / retro'
+                          value: 'r'
+                        - label: 'Classic / elegant'
+                          value: 'k'
+                        - label: 'Special'
+                          value: 'b'
+                        - label: '✏️ Your own Google font'
+                          value: 'custom'
+                - name: f2_s
+                  label: 'Script'
+                  selector:
+                    select:
+                      mode: dropdown
+                      options:
+                        - label: 'Satisfy'
+                          value: '''Satisfy'', cursive'
+                        - label: 'Pacifico'
+                          value: '''Pacifico'', cursive'
+                        - label: 'Dancing Script'
+                          value: '''Dancing Script'', cursive'
+                        - label: 'Lobster'
+                          value: '''Lobster'', cursive'
+                        - label: 'Caveat'
+                          value: '''Caveat'', cursive'
+                        - label: 'Kaushan Script'
+                          value: '''Kaushan Script'', cursive'
+                        - label: 'Courgette'
+                          value: '''Courgette'', cursive'
+                - name: f2_t
+                  label: 'Tech / digital'
+                  selector:
+                    select:
+                      mode: dropdown
+                      options:
+                        - label: 'Orbitron'
+                          value: '''Orbitron'', sans-serif'
+                        - label: 'Audiowide'
+                          value: '''Audiowide'', sans-serif'
+                        - label: 'Share Tech Mono'
+                          value: '''ShareTechMono'', monospace'
+                        - label: 'Exo 2'
+                          value: '''Exo 2'', sans-serif'
+                        - label: 'Michroma'
+                          value: '''Michroma'', sans-serif'
+                        - label: 'Oxanium'
+                          value: '''Oxanium'', sans-serif'
+                        - label: 'Chakra Petch'
+                          value: '''Chakra Petch'', sans-serif'
+                - name: f2_m
+                  label: 'Modern & clean'
+                  selector:
+                    select:
+                      mode: dropdown
+                      options:
+                        - label: 'Poppins'
+                          value: '''Poppins'', sans-serif'
+                        - label: 'Montserrat'
+                          value: '''Montserrat'', sans-serif'
+                        - label: 'Quicksand'
+                          value: '''Quicksand'', sans-serif'
+                        - label: 'Nunito'
+                          value: '''Nunito'', sans-serif'
+                        - label: 'Comfortaa'
+                          value: '''Comfortaa'', sans-serif'
+                        - label: 'Josefin Sans'
+                          value: '''Josefin Sans'', sans-serif'
+                        - label: 'Bebas Neue'
+                          value: '''Bebas Neue'', sans-serif'
+                - name: f2_r
+                  label: 'Playful / retro'
+                  selector:
+                    select:
+                      mode: dropdown
+                      options:
+                        - label: 'Bungee'
+                          value: '''Bungee'', sans-serif'
+                        - label: 'Righteous'
+                          value: '''Righteous'', sans-serif'
+                        - label: 'Press Start 2P'
+                          value: '''Press Start 2P'', monospace'
+                        - label: 'Monoton'
+                          value: '''Monoton'', sans-serif'
+                        - label: 'Fredoka'
+                          value: '''Fredoka'', sans-serif'
+                        - label: 'Bangers'
+                          value: '''Bangers'', sans-serif'
+                        - label: 'Permanent Marker'
+                          value: '''Permanent Marker'', cursive'
+                        - label: 'Luckiest Guy'
+                          value: '''Luckiest Guy'', sans-serif'
+                - name: f2_k
+                  label: 'Classic / elegant'
+                  selector:
+                    select:
+                      mode: dropdown
+                      options:
+                        - label: 'Playfair Display'
+                          value: '''Playfair Display'', serif'
+                        - label: 'Cinzel'
+                          value: '''Cinzel'', serif'
+                        - label: 'Merriweather'
+                          value: '''Merriweather'', serif'
+                        - label: 'Cormorant Garamond'
+                          value: '''Cormorant Garamond'', serif'
+                        - label: 'Abril Fatface'
+                          value: '''Abril Fatface'', serif'
+                - name: f2_b
+                  label: 'Special'
+                  selector:
+                    select:
+                      mode: dropdown
+                      options:
+                        - label: 'Redaction 35'
+                          value: '''Redaction 35'', serif'
+                        - label: 'Creepster'
+                          value: '''Creepster'', cursive'
+                        - label: 'Nosifer'
+                          value: '''Nosifer'', cursive'
+                        - label: 'Fascinate'
+                          value: '''Fascinate'', cursive'
+                - name: f2_eigen
+                  label: 'Your own Google font (name as on fonts.google.com, e.g. Redaction 35)'
+                  selector:
+                    text: {}
             - name: font_load
               label: 'Load fonts automatically (Google Fonts). Off = only fonts installed on your system'
               default: true
               selector:
                 boolean: {}
-            - name: font_target
-              label: 'Apply font to'
-              default: 'all'
-              selector:
-                select:
-                  mode: dropdown
-                  options:
-                    - label: 'Title only'
-                      value: default
-                    - label: 'Everything (title, state, buttons)'
-                      value: all
             - name: text_italic
               label: 'Italic text?'
               default: false
